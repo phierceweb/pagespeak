@@ -149,7 +149,7 @@ WORKERS = typer.Option(
     None,
     "--workers",
     "-w",
-    help="Number of parallel worker processes for the backend phase. When > 1, routes through ingest (chunked parallel) then Phase 3. Requires --output-dir. Default 1 (single-shot), or PAGESPEAK_WORKERS when set. An env-derived value applies to PDF file input only and is ignored for a run the chunked path cannot serve (--from / --stop-after / --rerun-from / --page-range / --english-only / --repair-tables); a typed -w is always honoured.",
+    help="Number of parallel worker processes for the backend phase. When > 1, routes through ingest (chunked parallel) then Phase 3. Requires --output-dir. Refused with --pdf-backend tophat or layout. Default 1 (single-shot), or PAGESPEAK_WORKERS when set. An env-derived value applies to PDF file input only and is ignored for a run the chunked path cannot serve (--from / --stop-after / --rerun-from / --page-range / --english-only / --repair-tables, or --pdf-backend tophat / layout); a typed -w is never clamped.",
 )
 ALLOW_PARTIAL_INGEST = typer.Option(
     False,

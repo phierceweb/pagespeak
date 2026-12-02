@@ -222,6 +222,20 @@ def test_ingest_workers_zero_is_a_clean_error(tmp_path):
     assert "PAGESPEAK_WORKERS" not in result.output
 
 
+@pytest.mark.parametrize("backend", ["layout", "tophat"])
+def test_ingest_typed_workers_are_refused_for_a_backend_that_reads_the_whole_document(
+    tmp_path, backend: str
+) -> None:
+    src, out = tmp_path / "doc.pdf", tmp_path / "out"
+    src.write_bytes(b"%PDF-fake")
+    result = runner.invoke(
+        app, ["ingest", str(src), "-o", str(out), "--pdf-backend", backend, "-w", "2"]
+    )
+    assert result.exit_code == 1, result.output
+    assert f"{backend} backend reads the whole document in one pass" in result.output
+    assert list(out.iterdir()) == []
+
+
 @pytest.mark.parametrize(("backend", "workers"), [("layout", 1), ("tophat", 1), ("marker", 5)])
 def test_ingest_env_workers_never_chunk_a_backend_that_reads_the_whole_document(
     tmp_path, monkeypatch, backend: str, workers: int

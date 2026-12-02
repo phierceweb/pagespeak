@@ -131,3 +131,23 @@ def test_fenced_double_encoded_entity_survives_verbatim() -> None:
     out = decode_html_entities(text)
     assert "```html\n&amp;lt;div&amp;gt;\n```" in out
     assert "prose <a>" in out
+
+
+# ── a heading needs whitespace after its hashes ──────────────────────────────
+
+
+def test_hash_word_line_is_not_promoted_to_a_heading() -> None:
+    from pagespeak.services._cleanup_transforms import promote_numbered_heading
+
+    assert promote_numbered_heading("#LIPSUM [options]#") == "#LIPSUM [options]#"
+    assert promote_numbered_heading("##  Title  ") == "## Title"
+
+
+def test_shebang_and_hash_word_lines_survive_cleanup() -> None:
+    from pagespeak.services._cleanup import cleanup_markdown
+
+    text = "Intro.\n\n#!/usr/bin/python import os\n\n#LIPSUM [options]#\n\nMore.\n"
+    out = cleanup_markdown(text)
+    assert "#!/usr/bin/python import os" in out, out
+    assert "#LIPSUM [options]#" in out, out
+    assert "# !/usr" not in out and "# LIPSUM" not in out, out

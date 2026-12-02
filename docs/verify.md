@@ -71,6 +71,7 @@ Rules the checks hold to:
 - Check a line the reader joined across table cells cell by cell: a gap far wider than the line's own word spaces parts two cells, though it is narrower than a column gutter. A row whose cells are all under five words is found only where each cell stands whole within 200 output words of where the line before went.
 - Skip a join where the first line's row carries on to its right inside its column: the reader cut that line at something it does not read (a step-number badge), so the next line follows the row's end.
 - Treat as page furniture, not dropped or cut art, a small drawing (up to an inch across) found on three or more pages, counting copies in the running head and foot and in art left out on purpose, even printed a little larger or smaller, or partly inside a crop (icons, badges) — it is reported once as a note.
+- Hold the source map's body band to each page's own box in `picture_coverage`. On a page the band overlaps, the running head and foot are what the page shows above and below the band. On a page the band does not overlap (its box lies wholly above or below the band, a shared edge included), `picture_coverage` treats nothing as running head or foot, while `line_coverage`, `line_joins` and `printed_titles` skip every line of that page.
 - Count as a label a line of up to eight words not set in the document's body face: the font and size (within a quarter point) most of its longer lines are set in, so a document that is mostly figure does not make its labels the body. A crop cuts a label in two when at least 2pt of the label's width and 30% of its height lie inside the crop, and at least 2pt of its width or 30% of its height lie outside it (past a side edge, the top or bottom edge, or both at a corner). A label finding's key names the labels it cuts.
 
 ## Accepting a finding
@@ -87,7 +88,7 @@ A key part longer than 80 characters is cut and ends in `~` and a digest of the 
 
 ## The source map
 
-Line coverage, line joins and picture coverage need to know what the build read: which pages, the band between running head and foot, where it cut each picture, and what it leaves out on purpose. Only the build that cut the pictures knows that, so it writes `<doc>/.pagespeak-source-map.json` with `write_source_map()` (`services/_source_map.py`; the format is in that module's docstring). No build in this package writes one: `pagespeak convert` output has no map, so these three checks run only on documents from a build that cuts its own pictures and calls `write_source_map()`. Without a map they report `did not run` and the verdict says so.
+Line coverage, line joins and picture coverage need to know what the build read: which pages, the band between running head and foot, where it cut each picture, and what it leaves out on purpose. Only the build that cut the pictures knows that, so it writes `<doc>/.pagespeak-source-map.json` with `write_source_map()` (`services/_source_map.py`; the format is in that module's docstring). `--pdf-backend layout` writes one ([layout-backend.md](layout-backend.md)); other `pagespeak convert` output has no map, so these three checks run only on documents from the layout backend or another build that cuts its own pictures and calls `write_source_map()`. Without a map they report `did not run` and the verdict says so.
 
 Do:
 

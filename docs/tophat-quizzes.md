@@ -39,6 +39,7 @@ pagespeak convert "Sample_Quiz_2 (53m) _ Top Hat.pdf" -o ./out \
 - `--preset rag-default` gives basic cleanup + per-section split (one file per `## Question N`).
 - **Leave vision on** (don't pass `--no-diagrams`) so embedded figures get captioned — some questions ARE a diagram (see [Figures](#figures-image-questions)). Vision defaults to the `claude_code` backend ($0; ~1 call per figure, ~a few per quiz) and is phash-cached, so re-runs are free. Use `--no-diagrams` only if you want a pure-text, zero-LLM run (figures are still extracted and referenced, just not captioned).
 - No `--normalize-headings-mode llm_full` needed: the headings are already a clean `# quiz` + `## Question N` hierarchy.
+- The backend reads the whole export in one pass: chunked ingest (`--workers > 1`) is refused, and so is `pagespeak ingest --max-pages`.
 
 Install the light extra if you don't already have a PDF extra:
 

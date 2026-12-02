@@ -38,8 +38,8 @@ def register(
             None,
             "--workers",
             "-w",
-            help="1 = single-process; N > 1 = chunked-parallel (PDF-only). "
-            "Default 1, or PAGESPEAK_WORKERS when set.",
+            help="1 = single-process; N > 1 = chunked-parallel (PDF-only; not with "
+            "--pdf-backend tophat or layout). Default 1, or PAGESPEAK_WORKERS when set.",
         ),
         pdf_backend: str = typer.Option(
             "marker",

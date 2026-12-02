@@ -137,13 +137,14 @@ def test_ingest_chunked_rejects_page_range(tmp_path):
         ingest(src, output_dir=tmp_path / "out", workers=2, page_range="0-10")
 
 
-def test_ingest_refuses_to_chunk_the_layout_backend(tmp_path):
+@pytest.mark.parametrize("backend", ["layout", "tophat"])
+def test_ingest_refuses_to_chunk_a_backend_that_reads_the_whole_document(tmp_path, backend):
     src, out = tmp_path / "doc.pdf", tmp_path / "out"
     src.write_bytes(b"%PDF-fake")
-    with pytest.raises(ValueError, match="layout backend reads the whole document in one pass"):
+    with pytest.raises(ValueError, match=f"{backend} backend reads the whole document in one pass"):
         # the route `convert -w 2` takes before it re-enters on the output dir
-        ingest(src, output_dir=out, workers=2, pdf_backend="layout")
-    assert not (out / "chunks").exists() and not (out / "manifest.json").exists()
+        ingest(src, output_dir=out, workers=2, pdf_backend=backend)
+    assert list(out.iterdir()) == []
 
 
 def _capture_backends(monkeypatch) -> list[object]:

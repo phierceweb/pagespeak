@@ -183,7 +183,7 @@ def _build_pipeline_options(
     # overrides the `heading_hierarchy` shorthand above.
     for key, value in backend_kwargs.items():
         if hasattr(opts, key):
-            setattr(opts, key, coerce_option_value(getattr(opts, key), value))
+            setattr(opts, key, coerce_option_value(getattr(opts, key), value, key=key))
         else:
             logger.warning("docling_unknown_pipeline_option key=%r ignored", key)
 

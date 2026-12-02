@@ -1,6 +1,6 @@
 # pagespeak
 
-[![PyPI](https://img.shields.io/pypi/v/pagespeak)](https://pypi.org/project/pagespeak/)
+[![PyPI](https://img.shields.io/pypi/v/pagespeak)](https://pypi.org/project/pagespeak/) · [Project page](https://phierceweb.com/projects/pagespeak/)
 
 Convert PDF, Word, and other documents into retrieval-ready markdown — one document or a whole corpus, diagrams turned to Mermaid.
 

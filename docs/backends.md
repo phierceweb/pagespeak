@@ -119,7 +119,7 @@ to_markdown(
 
 ### Docling
 
-`pdf_backend_kwargs` is applied to `PdfPipelineOptions` via `setattr`. Unknown keys log a WARNING and are ignored.
+`pdf_backend_kwargs` is applied to `PdfPipelineOptions` via `setattr`. Unknown keys log a WARNING and are ignored. A dict given for a nested option object (`ocr_options`, `heading_hierarchy_options`, …) replaces that object with one built from the dict alone: a setting the dict leaves out goes back to Docling's default, including one a flag had put in that object (`--force-ocr`, `--heading-hierarchy`). When the dict cannot build the object (a field the object requires is missing, or the object rejects a key it does not have, as `accelerator_options` does), `docling_option_coercion_failed` is logged. A key Docling drops while building the object is logged as `docling_unknown_pipeline_option key='<option>.<key>'` (pydantic 2.12 or later); a key inside an `engine_options` block is not checked. Docling's options change between releases, so check the log for these lines after upgrading Docling.
 
 | Key | What it does |
 |---|---|
@@ -159,9 +159,11 @@ Use `--force` to acknowledge the choice and re-run, or pick a fresh output dir.
 
 On CPU, Docling converted all nine PDFs measured faster than Marker on the same machine — a median of ~8×. Marker also pays a ~30s model-load on the first call in a process. Docling's speed means a large PDF can usually run single-process; the `--workers N` chunked pipeline was built for Marker's per-page cost, and skipping it also avoids Marker's chunk-boundary heading drift.
 
-### Faster Docling on a PDF with a text layer, at a cost
+### Faster Docling on a PDF with a text layer, at a cost (Docling before 2.116)
 
-Docling OCRs every picture region that covers more than 5% of a page, even when the page has a text layer, and that OCR is most of its time on a screenshot-heavy manual. Raising the threshold to Docling's own full-page mark OCRs only pages a picture covers almost entirely (a scanned page), and skips figures and screenshots:
+This recipe works on Docling 2.109–2.115 only (`pip show docling` prints the installed version). Docling 2.116 removed `bitmap_area_threshold` and picks the regions to OCR from the page layout; there the setting is dropped, pagespeak logs `docling_unknown_pipeline_option key='ocr_options.bitmap_area_threshold'`, and the timings below do not apply.
+
+Before 2.116, Docling OCRs every picture region that covers more than 5% of a page, even when the page has a text layer, and that OCR is most of its time on a screenshot-heavy manual. Raising the threshold to Docling's own full-page mark OCRs only pages a picture covers almost entirely (a scanned page), and skips figures and screenshots:
 
 ```bash
 bin/run convert manual.pdf -o out --pdf-backend docling --heading-hierarchy \

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 from pathlib import Path
 
 import pytest
@@ -13,9 +14,10 @@ from pagespeak.services._verify_pictures import (
     _body_face,
     _cuts,
     _labels,
+    _margins,
     check_picture_coverage,
 )
-from tests.fixtures.pdf_pages import PAGE_HEIGHT, Page, body_lines, make_pdf
+from tests.fixtures.pdf_pages import PAGE_HEIGHT, Page, body_lines, disc, make_pdf, raw_pdf
 
 pytest.importorskip("pypdfium2")
 pytest.importorskip("fpdf")
@@ -101,6 +103,73 @@ def test_a_frame_around_text_and_pictures_cuts_nothing(tmp_path: Path) -> None:
 def test_background_art_is_not_dropped_and_its_text_still_counts(tmp_path: Path) -> None:
     background = (LeftOut(1, (0.0, 0.0, 612.0, 792.0), "an opener photo"),)
     assert _check(tmp_path, Page(drawings=[DRAWING]), background=background) == []
+
+
+def _check_cropped(tmp_path: Path, crop: str, content: bytes) -> list[tuple[str, str]]:
+    """Kind and place of each finding on one page showing only `crop`, body band 50–740."""
+    pdf = raw_pdf(tmp_path / "a.pdf", content, crop=crop)
+    smap = SourceMap(pdf, None, ((1, 1),), (50.0, 740.0), (), (), ())
+    (tmp_path / "book.md").write_text("# Book\n", encoding="utf-8")
+    doc = VerifyDoc(tmp_path, tmp_path / "book.md")
+    findings = check_picture_coverage(doc, read_pages(pdf, [1]), smap, pdf=pdf).findings
+    return [(f.key.split(":")[1], f.where) for f in findings]
+
+
+def test_a_page_cropped_below_the_body_bands_top_is_still_checked(tmp_path: Path) -> None:
+    content = disc(300, 400, 40) + disc(300, 25, 15)  # in the body, in the running foot
+    assert _check_cropped(tmp_path, "0 0 612 700", content) == [
+        ("dropped", "PDF p1 [258,358,342,442]")
+    ]
+
+
+def test_a_page_cropped_above_the_body_bands_bottom_is_still_checked(tmp_path: Path) -> None:
+    content = disc(300, 400, 40) + disc(300, 765, 15)  # in the body, in the running head
+    assert _check_cropped(tmp_path, "0 100 612 792", content) == [
+        ("dropped", "PDF p1 [258,360,342,444]")
+    ]
+
+
+def test_a_page_the_body_band_misses_has_no_running_head_or_foot(tmp_path: Path) -> None:
+    (finding,) = _check_cropped(tmp_path, "0 750 612 792", disc(300, 771, 15))
+    assert finding[0] == "dropped"
+
+
+def test_head_and_foot_strips_over_generated_pages() -> None:
+    """Truth by construction: on a page the band reaches, a height is running head
+    or foot exactly when it lies above the band's top or below its bottom."""
+    rng = random.Random(0)
+    edges = [0.0, 36.0, 50.0, 54.0, 700.0, 740.0, 742.0, 792.0]  # so edges often coincide
+
+    def pick() -> float:
+        return rng.choice(edges) if rng.random() < 0.4 else rng.randrange(-40, 1700) / 2
+
+    cases = 0
+    while cases < 10_000:
+        (low, high), (bottom, top) = sorted((pick(), pick())), sorted((pick(), pick()))
+        if low == high or bottom == top:
+            continue
+        cases += 1
+        page = PdfPage(1, (0.0, low, 612.0, high), [])
+        smap = SourceMap(Path("a.pdf"), None, ((1, 1),), (bottom, top), (), (), ())
+        strips = _margins(page, smap)
+        reached = bottom < high and top > low
+        assert len(strips) == (2 if reached else 0), (page.box, smap.body)
+        for x0, y0, x1, y1 in strips:
+            assert (x0, x1) == (0.0, 612.0) and low <= y0 <= y1 <= high, (page.box, smap.body)
+        for y in (low, high, *(rng.uniform(low, high) for _ in range(5))):
+            assert reached or not smap.in_body(y, y), (page.box, smap.body, y)
+            if y in (low, high, bottom, top):  # on an edge: either side is right
+                continue
+            in_strip = any(y0 <= y <= y1 for _, y0, _, y1 in strips)
+            assert in_strip == (reached and (y > top or y < bottom)), (page.box, smap.body, y)
+
+
+def test_art_left_out_on_purpose_is_a_margin_on_a_page_the_band_misses() -> None:
+    page = PdfPage(1, (0.0, 750.0, 612.0, 792.0), [])
+    badge = (500.0, 760.0, 540.0, 790.0)
+    left_out = (LeftOut(1, badge, "a badge"),)
+    smap = SourceMap(Path("a.pdf"), None, ((1, 1),), (50.0, 740.0), (), left_out, ())
+    assert _margins(page, smap) == [badge]
 
 
 def _check_pages(tmp_path: Path, pages: list[Page], pictures: tuple[MapPicture, ...] = ()) -> list:

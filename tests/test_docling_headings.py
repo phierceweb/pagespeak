@@ -7,9 +7,14 @@ markdown fixups do not.
 
 from __future__ import annotations
 
+import copy
+import random
+import re
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
+from pydantic import BaseModel, ConfigDict, model_validator
 
 from pagespeak.backends._docling_headings import (
     HEADING_MAX_LEVEL,
@@ -146,6 +151,188 @@ def test_coerce_bad_dict_warns_and_passes_through(
         out = coerce_option_value(_Model(), value)
     assert out is value
     assert any("docling_option_coercion_failed" in r.message for r in caplog.records)
+
+
+class _Inner(BaseModel):
+    scale: float = 1.0
+
+
+class _Options(BaseModel):
+    enabled: bool = False
+    inner: _Inner = _Inner()
+
+    @model_validator(mode="before")
+    @classmethod
+    def _accept_old_name(cls, data: Any) -> Any:
+        if isinstance(data, dict) and data.pop("turned_on", False):
+            data["enabled"] = True
+        return data
+
+
+class _KeepsExtraKeys(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    enabled: bool = False
+
+
+class _RejectsExtraKeys(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool = False
+
+
+def _unknown_key_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [r.message for r in caplog.records if "docling_unknown_pipeline_option" in r.message]
+
+
+def test_coerce_warns_on_a_key_the_model_ignores(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level("WARNING"):
+        out = coerce_option_value(
+            _Options(), {"enabled": True, "not_a_field": 1}, key="some_options"
+        )
+    assert isinstance(out, _Options)
+    assert out.enabled is True
+    warnings = _unknown_key_warnings(caplog)
+    assert len(warnings) == 1
+    assert "some_options.not_a_field" in warnings[0]
+
+
+def test_coerce_warns_on_an_ignored_key_of_a_model_inside_the_model(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level("WARNING"):
+        out = coerce_option_value(
+            _Options(), {"inner": {"scale": 2.0, "bogus": 1}}, key="some_options"
+        )
+    assert out.inner.scale == 2.0
+    warnings = _unknown_key_warnings(caplog)
+    assert len(warnings) == 1
+    assert "some_options.inner.bogus" in warnings[0]
+
+
+def test_coerce_known_keys_log_nothing(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level("WARNING"):
+        out = coerce_option_value(
+            _Options(), {"enabled": True, "inner": {"scale": 2.0}}, key="some_options"
+        )
+    assert out.enabled is True
+    assert caplog.records == []
+
+
+def test_coerce_key_a_validator_renames_is_not_unknown(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A deprecated name the model still accepts is not a field of it."""
+    value = {"turned_on": True}
+    with caplog.at_level("WARNING"):
+        out = coerce_option_value(_Options(), value, key="some_options")
+    assert out.enabled is True
+    assert value == {"turned_on": True}
+    assert caplog.records == []
+
+
+def test_coerce_still_rebuilds_when_pydantic_cannot_forbid_per_call(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """pydantic before 2.12: `model_validate` takes no `extra`."""
+    monkeypatch.setattr(_Options, "model_validate", staticmethod(lambda obj: _Options(**obj)))
+    with caplog.at_level("WARNING"):
+        out = coerce_option_value(
+            _Options(), {"enabled": True, "not_a_field": 1}, key="some_options"
+        )
+    assert isinstance(out, _Options)
+    assert out.enabled is True
+    assert caplog.records == []
+
+
+def test_coerce_model_that_keeps_extra_keys_logs_nothing(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level("WARNING"):
+        out = coerce_option_value(_KeepsExtraKeys(), {"anything": 1}, key="some_options")
+    assert isinstance(out, _KeepsExtraKeys)
+    assert caplog.records == []
+
+
+def test_coerce_model_that_rejects_extra_keys_reports_only_the_failure(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    value = {"anything": 1}
+    with caplog.at_level("WARNING"):
+        out = coerce_option_value(_RejectsExtraKeys(), value, key="some_options")
+    assert out is value
+    assert any("docling_option_coercion_failed" in r.message for r in caplog.records)
+    assert _unknown_key_warnings(caplog) == []
+
+
+class _GenLeaf(BaseModel):
+    scale: float = 1.0
+    label: str = ""
+
+
+class _GenNode(BaseModel):
+    enabled: bool = False
+    leaf: _GenLeaf = _GenLeaf()
+    leaves: list[_GenLeaf] = []
+    params: dict[str, Any] = {}
+
+    @model_validator(mode="before")
+    @classmethod
+    def _accept_old_name(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "turned_on" in data:
+            data["enabled"] = bool(data.pop("turned_on"))
+        return data
+
+
+def _generated_leaf(rng: random.Random, path: str, unknown: set[str]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    if rng.random() < 0.5:
+        out["scale"] = rng.choice([0.5, 2.0])
+    if rng.random() < 0.5:
+        out["label"] = "x"
+    for _ in range(rng.choice([0, 0, 1, 2])):
+        name = f"zz_{rng.randrange(1000)}"
+        out[name] = rng.choice([1, "a", None, {"k": 1}])
+        unknown.add(f"{path}.{name}")
+    return out
+
+
+def _generated_node(rng: random.Random, unknown: set[str]) -> dict[str, Any]:
+    """A dict for `_GenNode`; `unknown` receives the dotted path of every key no model has."""
+    out = _generated_leaf(rng, "opt", unknown)
+    out.pop("scale", None)
+    out.pop("label", None)
+    if rng.random() < 0.5:
+        out[rng.choice(["enabled", "turned_on"])] = True
+    if rng.random() < 0.5:
+        out["leaf"] = _generated_leaf(rng, "opt.leaf", unknown)
+    if rng.random() < 0.5:
+        out["leaves"] = [
+            _generated_leaf(rng, f"opt.leaves.{i}", unknown) for i in range(rng.randrange(3))
+        ]
+    if rng.random() < 0.5:
+        out["params"] = {f"zz_{rng.randrange(1000)}": 1, "anything": {"nested": True}}
+    return out
+
+
+def test_coerce_reports_exactly_the_dropped_keys_over_generated_dicts(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    rng = random.Random(20261201)
+    key_re = re.compile(r"key='([^']+)'")
+    with_unknown = 0
+    for _ in range(10_000):
+        unknown: set[str] = set()
+        value = _generated_node(rng, unknown)
+        before = copy.deepcopy(value)
+        caplog.clear()
+        with caplog.at_level("WARNING"):
+            out = coerce_option_value(_GenNode(), value, key="opt")
+        assert out == _GenNode(**copy.deepcopy(before))
+        assert value == before
+        reported = [key_re.search(m).group(1) for m in _unknown_key_warnings(caplog)]  # type: ignore[union-attr]
+        assert sorted(reported) == sorted(unknown), before
+        assert len(caplog.records) == len(reported)
+        with_unknown += bool(unknown)
+    assert 2_000 < with_unknown < 9_500
 
 
 # --- enable_heading_hierarchy ---

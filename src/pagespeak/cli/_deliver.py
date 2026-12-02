@@ -33,8 +33,9 @@ def register(app: typer.Typer) -> None:
         help=(
             "Strip a converted output dir for handoff: copy only the master "
             ".md, sections/, and images/ into a parallel delivery dir, dropping "
-            "stage checkpoints, run records, and caches. Re-runnable — the "
-            "destination is rebuilt to match the source. Defaults to mirroring "
+            "stage checkpoints, run records, and caches. Re-runnable — an "
+            "existing destination folder, or a symlink to one, is emptied and "
+            "refilled to match the source. Defaults to mirroring "
             "conversions/out/<name> → conversions/delivery/<name>. Refuses while "
             "any document fails `pagespeak verify` (it runs verify first, or "
             "reuses the last verdict of an unchanged document)."

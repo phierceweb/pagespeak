@@ -59,17 +59,19 @@ def enable_heading_hierarchy(opts: Any) -> None:
     opts.generate_parsed_pages = True
 
 
-def coerce_option_value(current: Any, value: Any) -> Any:
+def coerce_option_value(current: Any, value: Any, *, key: str = "") -> Any:
     """Rebuild a nested pipeline-option model from a plain dict.
 
     Docling's options are pydantic models without `validate_assignment`, so a
     dict assigned to one is stored verbatim and only fails later, deep inside
     the conversion, as `AttributeError: 'dict' object has no attribute ...`.
+
+    A key the model drops without an error is logged as `<key>.<dropped key>`.
     """
     if not isinstance(value, dict) or not hasattr(type(current), "model_fields"):
         return value
     try:
-        return type(current)(**value)
+        rebuilt = type(current)(**value)
     except (TypeError, ValueError) as e:
         logger.warning(
             "docling_option_coercion_failed type=%s error=%s — passing through",
@@ -77,6 +79,33 @@ def coerce_option_value(current: Any, value: Any) -> Any:
             e,
         )
         return value
+    for dropped in _dropped_keys(type(current), value):
+        logger.warning(
+            "docling_unknown_pipeline_option key=%r ignored",
+            f"{key}.{dropped}" if key else dropped,
+        )
+    return rebuilt
+
+
+def _dropped_keys(model_cls: Any, value: dict[str, Any]) -> list[str]:
+    """Dotted keys of `value` that `model_cls` accepts and silently drops."""
+    validate = getattr(model_cls, "model_validate", None)
+    if validate is None or model_cls.model_config.get("extra") in ("allow", "forbid"):
+        return []
+    from pydantic import ValidationError
+
+    try:
+        # A copy: a model's own `before` validator may pop keys from its input.
+        validate(dict(value), extra="forbid")
+    except TypeError:  # pydantic < 2.12 has no per-call `extra`
+        return []
+    except ValidationError as e:
+        return [
+            ".".join(str(part) for part in err["loc"])
+            for err in e.errors()
+            if err["type"] == "extra_forbidden"
+        ]
+    return []
 
 
 def promote_headings_without_h1(markdown: str) -> str:

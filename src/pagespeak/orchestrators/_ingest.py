@@ -93,7 +93,7 @@ def ingest(
 
     Raises:
         ValueError: workers < 1, chunked path requested for non-PDF or for the
-            layout backend, or a `max_pages` that cannot apply.
+            tophat or layout backend, or a `max_pages` that cannot apply.
         FileNotFoundError: input doesn't exist.
     """
     if workers < 1:
@@ -164,9 +164,9 @@ def ingest(
             f"Chunked ingest (workers>1) is PDF-only; got {suffix!r}. "
             "Use workers=1 for non-PDF formats."
         )
-    if pdf_backend == "layout":
+    if pdf_backend in ("tophat", "layout"):
         raise ValueError(
-            "The layout backend reads the whole document in one pass, so chunked "
+            f"The {pdf_backend} backend reads the whole document in one pass, so chunked "
             "ingest (workers>1) does not apply. Use workers=1."
         )
     try:

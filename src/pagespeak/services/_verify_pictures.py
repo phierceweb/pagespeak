@@ -55,8 +55,9 @@ def _margins(page: PdfPage, smap: SourceMap) -> list[Box]:
     boxes = [lo.box for lo in smap.left_out_on(page.number)]
     if smap.body is not None:
         left, low, right, high = page.box
-        bottom, top = smap.body
-        boxes += [(left, top, right, high), (left, low, right, bottom)]
+        bottom, top = max(smap.body[0], low), min(smap.body[1], high)
+        if bottom < top:  # else the band misses this page: it has no head or foot
+            boxes += [(left, top, right, high), (left, low, right, bottom)]
     return boxes
 
 

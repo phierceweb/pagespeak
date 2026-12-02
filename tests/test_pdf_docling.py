@@ -390,6 +390,29 @@ def test_backend_kwargs_dict_is_coerced_to_the_option_model(tmp_path: Path) -> N
     assert opts.heading_hierarchy_options.max_level == 4
 
 
+def test_unknown_key_inside_a_nested_backend_kwarg_logs_warning(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Docling's option models drop a key they do not have without an error."""
+    from docling.datamodel.pipeline_options import OcrOptions
+
+    src = tmp_path / "doc.pdf"
+    src.write_bytes(b"%PDF-1.4\n")
+    with caplog.at_level("WARNING"):
+        opts = _capture_opts(
+            lambda: convert_pdf_docling(
+                src, backend_kwargs={"ocr_options": {"definitely_not_a_real_option": 42}}
+            )
+        )["opts"]
+
+    assert isinstance(opts.ocr_options, OcrOptions)
+    assert any(
+        "docling_unknown_pipeline_option" in r.message
+        and "ocr_options.definitely_not_a_real_option" in r.message
+        for r in caplog.records
+    )
+
+
 def test_heading_hierarchy_promotes_headings_in_output(tmp_path: Path) -> None:
     """End to end: with hierarchy on and no title in the output, the tree
     is shifted so it starts at H1."""

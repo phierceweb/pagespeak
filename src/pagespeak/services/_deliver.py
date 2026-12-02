@@ -6,8 +6,9 @@ caches (`.vision-cache/` …), and the deliverables `images/` + `sections/`.
 `strip_for_delivery` mirrors such a tree into a parallel dir keeping ONLY the
 deliverables — the master `.md`, `sections/`, and `images/` — and dropping the
 working files. It handles a single document dir or a fan-out export (one
-sub-dir per document, e.g. a Canvas QTI export). The destination is rebuilt
-fresh on every run (replaces any prior delivery); the source is never modified.
+sub-dir per document, e.g. a Canvas QTI export). An existing destination folder,
+or a symlink to one, is emptied and refilled on every run; the source is never
+modified.
 """
 
 from __future__ import annotations
@@ -91,11 +92,28 @@ class DeliveryResult:
 
 
 def _require_disjoint(src: Path, dst: Path) -> None:
-    """The destination is rmtree'd, so it must not be, contain, or sit inside the
+    """The destination is emptied, so it must not be, contain, or sit inside the
     source — otherwise delivery deletes the tree it is about to read."""
     s, d = src.resolve(), dst.resolve()
-    if s == d or s.is_relative_to(d) or d.is_relative_to(s):
+    if _is_or_holds(s, d) or _is_or_holds(d, s):
         raise ValueError(f"delivery destination must be outside the source tree: {d} overlaps {s}")
+
+
+def _is_or_holds(folder: Path, other: Path) -> bool:
+    """Whether `folder` is `other` or a folder above it. Compared as files, not
+    names: a case-insensitive disk spells one folder many ways."""
+    return folder.exists() and any(
+        p.exists() and p.samefile(folder) for p in (other, *other.parents)
+    )
+
+
+def _empty(folder: Path) -> None:
+    """Delete everything inside `folder`, keeping the folder and any link to it."""
+    for child in folder.iterdir():
+        if child.is_dir() and not child.is_symlink():
+            shutil.rmtree(child)
+        else:
+            child.unlink()
 
 
 def strip_for_delivery(source: str | Path, dest: str | Path) -> DeliveryResult:
@@ -103,16 +121,26 @@ def strip_for_delivery(source: str | Path, dest: str | Path) -> DeliveryResult:
     `sections/`, and `images/`. Drops stage checkpoints, run records, content
     caches, chunks, and manifests.
 
-    `dest` is removed and rebuilt fresh, so delivery always matches the current
-    source (no stale orphans). Only `dest` is ever deleted; `source` is read-only.
+    An existing `dest` — a folder, or a symlink to one — is emptied and refilled
+    in place, so a finished delivery matches the current source (no stale orphans)
+    and a `dest` that is a link keeps pointing at the same folder. A broken
+    symlink or a file at `dest` is refused. Only `dest`'s contents are ever
+    deleted; `source` is read-only. A run that stops partway leaves `dest`
+    incomplete.
     """
     src = Path(source)
     dst = Path(dest)
     if not src.is_dir():
         raise NotADirectoryError(f"delivery source is not a directory: {src}")
     _require_disjoint(src, dst)
+    if dst.is_symlink() and not dst.exists():
+        raise NotADirectoryError(
+            f"delivery destination is a broken symlink: {dst} -> {dst.readlink()}"
+        )
     if dst.exists():
-        shutil.rmtree(dst)
+        if not dst.is_dir():
+            raise NotADirectoryError(f"delivery destination is not a directory: {dst}")
+        _empty(dst)
 
     counts = _Counts()
     _deliver_tree(src, dst, counts)

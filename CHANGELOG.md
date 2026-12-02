@@ -2,6 +2,19 @@
 
 Notable changes to pagespeak, newest first. The project is pre-1.0 — pin to a tagged release; `main` is the development line.
 
+## 0.24.1
+
+### Changed
+- **`deliver` refills an existing destination in place**: a destination folder, or a symlink to one, is emptied and refilled instead of deleted and recreated, so a destination that is a link keeps pointing at the fresh copy. A link inside the destination is removed with the rest of its contents; the folder it pointed at is left alone. A broken symlink or a file at the destination is refused. A delivery that stops partway leaves the destination incomplete.
+
+### Fixed
+- **`verify` no longer stops with an error where a source map's body band does not fit a page** (pages cropped differently from one another, or a layout profile's `head_y` above a page's top edge). `picture_coverage` holds the band to each page's own box, and treats nothing as running head or foot on a page the band does not overlap.
+- **`deliver` refuses a destination that is the source folder, holds it or sits inside it when the two are spelled differently** (another letter case on a case-insensitive disk), as it does when they are spelled alike.
+- **`--workers > 1` is refused for `--pdf-backend tophat`**, as it is for `layout`; nothing is written into the output folder.
+- **Docling: a key Docling drops from a nested `--pdf-backend-kwargs` option (`ocr_options`, `heading_hierarchy_options`, …) is logged** (`docling_unknown_pipeline_option key='ocr_options.<key>'`), as an unknown top-level key is; a key inside an `engine_options` block is not checked. The key is still ignored.
+- **Cleanup no longer takes a line with no space after its `#` marks for a heading** (`#!/usr/bin/python`, `#define`, a hashtag, and equally `#1 Title` or `##Title`): it stays text.
+- `docs/backends.md`: the `ocr_options.bitmap_area_threshold` speed recipe is marked as Docling 2.109–2.115 only; Docling 2.116 removed the option.
+
 ## 0.24.0
 
 ### Added

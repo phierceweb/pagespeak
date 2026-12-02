@@ -114,6 +114,82 @@ def test_strip_replaces_stale_delivery(tmp_path: Path) -> None:
     assert (dest / "sections" / "Question 001.md").exists()
 
 
+def test_strip_refills_an_existing_destination_in_place(tmp_path: Path) -> None:
+    src = tmp_path / "out" / "Exam 1"
+    _make_doc(src, "Exam 1")
+    dest = tmp_path / "delivery" / "Exam 1"
+    dest.mkdir(parents=True)
+    (dest / ".DS_Store").write_bytes(b"x")
+    inode = dest.stat().st_ino
+
+    strip_for_delivery(src, dest)
+
+    assert dest.stat().st_ino == inode
+    assert not (dest / ".DS_Store").exists()
+    assert (dest / "Exam 1.md").read_text(encoding="utf-8") == _MASTER
+
+
+def test_strip_delivers_through_a_symlinked_destination(tmp_path: Path) -> None:
+    src = tmp_path / "out" / "Exam 1"
+    _make_doc(src, "Exam 1")
+    home = tmp_path / "collection" / "manuals" / "Exam 1"
+    (home / "sections").mkdir(parents=True)
+    (home / "sections" / "Question 099.md").write_text("stale\n", encoding="utf-8")
+    dest = tmp_path / "delivery" / "Exam 1"
+    dest.parent.mkdir()
+    dest.symlink_to(home)
+
+    result = strip_for_delivery(src, dest)
+
+    assert dest.is_symlink() and dest.resolve() == home.resolve()
+    assert (home / "Exam 1.md").read_text(encoding="utf-8") == _MASTER
+    assert (home / "images" / "fig.png").exists()
+    assert (home / "sections" / "Question 001.md").exists()
+    assert not (home / "sections" / "Question 099.md").exists()
+    assert result.files == 4
+
+
+def test_strip_refuses_a_broken_symlink_destination(tmp_path: Path) -> None:
+    src = tmp_path / "out" / "Exam 1"
+    _make_doc(src, "Exam 1")
+    gone = tmp_path / "collection" / "manuals" / "Exam 1"
+    dest = tmp_path / "delivery" / "Exam 1"
+    dest.parent.mkdir()
+    dest.symlink_to(gone)
+
+    with pytest.raises(NotADirectoryError, match="broken symlink"):
+        strip_for_delivery(src, dest)
+
+    assert not gone.exists()
+
+
+def test_strip_refuses_a_file_destination(tmp_path: Path) -> None:
+    src = tmp_path / "out" / "Exam 1"
+    _make_doc(src, "Exam 1")
+    dest = tmp_path / "delivery" / "Exam 1"
+    dest.parent.mkdir()
+    dest.write_text("not a folder\n", encoding="utf-8")
+
+    with pytest.raises(NotADirectoryError, match="not a directory"):
+        strip_for_delivery(src, dest)
+
+    assert dest.read_text(encoding="utf-8") == "not a folder\n"
+
+
+def test_strip_refuses_a_symlink_destination_that_resolves_to_the_source(tmp_path: Path) -> None:
+    src = tmp_path / "out" / "Exam 1"
+    _make_doc(src, "Exam 1")
+    dest = tmp_path / "delivery" / "Exam 1"
+    dest.parent.mkdir()
+    dest.symlink_to(src)
+
+    with pytest.raises(ValueError, match="outside the source tree"):
+        strip_for_delivery(src, dest)
+
+    assert (src / "Exam 1.raw.md").exists()
+    assert (src / ".vision-cache" / "abc.json").exists()
+
+
 def test_strip_does_not_modify_source(tmp_path: Path) -> None:
     src = tmp_path / "out" / "Exam 1"
     _make_doc(src, "Exam 1")

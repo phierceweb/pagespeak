@@ -19,7 +19,8 @@ HTML_INLINE_TAG_RE = re.compile(r"</?(i|b|strong)>", re.IGNORECASE)
 
 MULTI_SPACE_RE = re.compile(r"\s{2,}")
 
-HEADING_HASH_RE = re.compile(r"^(#+)\s*(.+?)\s*$")
+# Whitespace after the hashes is required: `#LIPSUM` or `#!/usr/bin/python` is text, not a heading.
+HEADING_HASH_RE = re.compile(r"^(#+)\s+(.+?)\s*$")
 
 # A heading with no text, closing `#` sequence included (`###`, `## #`).
 EMPTY_HEADING_RE = re.compile(r"^ {0,3}#{1,6}(?:[ \t]+#*)?[ \t]*$")
