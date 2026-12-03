@@ -2,6 +2,11 @@
 
 Notable changes to pagespeak, newest first. The project is pre-1.0 — pin to a tagged release; `main` is the development line.
 
+## Unreleased
+
+### Added
+- **Cleanup rejoins a printed URL that a PDF link split** (`basic`): `h[ttps://example.com/x](https://example.com/x)` and `https://[example.](https://example.com/page)com/page` become `[<url>](<url>)` when the link's visible text and the characters touching it spell exactly its own target. Other links, image refs and code are left as they are. A conversion picks it up on `--from cleanup`. See `docs/cleanup.md`.
+
 ## 0.24.1
 
 ### Changed

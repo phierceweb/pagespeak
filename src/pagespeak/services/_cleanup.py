@@ -31,6 +31,9 @@ from ._cleanup_html import (
     preformatted_block_flags,
     strip_script_style_blocks,
 )
+from ._cleanup_links import (
+    repair_split_url_links as repair_split_url_links,
+)
 from ._cleanup_regexes import (
     EMPTY_HEADING_RE,
     IMAGE_ONLY_RE,
@@ -346,6 +349,8 @@ def cleanup_markdown(
         elif cross_refs == "remap":
             line = remap_page_refs(line, anchor_map)
         line = unescape_underscores(line)
+        # After the unescape, so a visible `a\_b` reads as the target's `a_b`.
+        line = repair_split_url_links(line)
         line = promote_numbered_heading(line)
         # Strip page-anchor spans from heading lines: Marker emits
         # `## <span id="page-X-Y"></span>Title` for many PDFs; left in place
