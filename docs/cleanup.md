@@ -40,6 +40,8 @@ Each transformation is independent and tested in isolation. Order matters; each 
 
 **Raw `<script>` / `<style>` blocks (runs first, `basic`):** a block that starts a line (at most 3 spaces of indent) and closes with its end tag is dropped, outside fenced code. It renders as no text, and its CSS (`#banner{`) would otherwise reach the heading steps. Markdown sources carry these blocks; HTML sources lose them at ingest. Other raw HTML stays, form controls included, and an unclosed block stays as written. Logs `cleanup_stripped_script_style_blocks count=N`.
 
+**Split-URL links (`basic`):** Marker sometimes starts a PDF link one or more characters into a printed URL, so the visible URL is split around the link: `h[ttps://example.com/x](https://example.com/x)`, `https://[example.](https://example.com/page)com/page`. A link whose visible text, together with the characters directly before its `[` and directly after its `)`, spells exactly its own target becomes `[<url>](<url>)`, taking those characters into the link; the text around them stays (`See h[ttps://x.com](https://x.com).` -> `See [https://x.com](https://x.com).`). Runs after step 8, so a visible `a\_b` matches a target's `a_b`. Any other link (`[S](https://symfony.com)ymfony`), an image ref, a link with a title, and a link inside inline code or fenced code are left as they are.
+
 **Empty headings (`basic`):** a heading with no text (`###`, or `## #` with a closing sequence) becomes a blank line, so it keeps the paragraph break it made without adding a section. Logs `cleanup_dropped_empty_headings count=N`.
 
 **Preformatted blocks (`basic`):** a closed `<pre>` or `<textarea>` block that starts a line skips the per-line steps, like fenced code, so its text and indentation stay as written.
