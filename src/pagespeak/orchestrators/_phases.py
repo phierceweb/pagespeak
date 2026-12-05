@@ -274,38 +274,18 @@ class NormalizePhase:
         _load_input(c, c.cleaned_md_path)  # input: cleaned.md
         result = _require_result(c)
         if c.do_normalize and c.out is not None:
-            from ..services._heading_normalize import (
-                apply_normalization,
-                gather_normalize_levels,
-            )
-            from ..services._hierarchy_trust import authored_headings
-            from ..services._normalize_decision import (
-                resolve_normalize_mode,
-                route_authoritative_hierarchy,
-            )
+            from ..services._normalize_step import normalize_document
 
-            mode = c.normalize_headings_mode
-            if mode == "auto":
-                mode = resolve_normalize_mode(result.markdown)
-            # Re-leveling rewrites depths an outline-derived source stated —
-            # but only when coherent, hence the markdown.
-            mode = route_authoritative_hierarchy(
-                mode,
-                c.src,
+            result.markdown = normalize_document(
+                result.markdown,
+                mode=c.normalize_headings_mode,
+                src=c.src,
+                out=c.out,
                 pdf_backend=c.pdf_backend,
                 heading_hierarchy=c.heading_hierarchy,
-                out=c.out,
-                markdown=result.markdown,
-            )
-
-            normalize_handoff = gather_normalize_levels(
-                result.markdown,
-                mode=mode,  # "auto" already resolved to a concrete mode above
-                cache_dir=c.out / ".heading-normalize-cache",
                 model=c.normalize_headings_model,
-                authored_levels=authored_headings(c.out, in_memory=result.authored_headings),
+                authored_in_memory=result.authored_headings,
             )
-            result.markdown = apply_normalization(result.markdown, normalize_handoff)
 
         if c.normalized_md_path is not None:
             atomic_write_text(c.normalized_md_path, result.markdown)

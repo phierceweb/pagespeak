@@ -19,8 +19,8 @@ Three things Docling needs translated to fit our pipeline:
    doesn't expose per-page selection.
 
 3. **OCR / device.** `do_ocr` and `accelerator_options.device` map
-   one-to-one. `force_ocr=True` additionally sets
-   `ocr_options.force_full_page_ocr=True`.
+   one-to-one. `force_ocr=True` additionally asks for full-page OCR
+   (`ocr_options.mode`, or `force_full_page_ocr` before Docling 2.116).
 """
 
 from __future__ import annotations
@@ -149,6 +149,20 @@ def _save_pictures(
     return saved_paths, refs
 
 
+def _force_full_page_ocr(ocr_options: Any) -> None:
+    """OCR every page whole: `mode = OcrMode.FULL_PAGE` on a Docling that has the
+    mode (2.116+), else the older `force_full_page_ocr` flag."""
+    from docling.datamodel import pipeline_options
+
+    ocr_mode = getattr(pipeline_options, "OcrMode", None)
+    if ocr_mode is not None and hasattr(ocr_options, "mode"):
+        ocr_options.mode = ocr_mode.FULL_PAGE
+        return
+    # An options class without the flag keeps `do_ocr=True` alone.
+    with contextlib.suppress(AttributeError):
+        ocr_options.force_full_page_ocr = True
+
+
 def _build_pipeline_options(
     *,
     force_ocr: bool,
@@ -164,10 +178,7 @@ def _build_pipeline_options(
     # OCR
     if force_ocr:
         opts.do_ocr = True
-        # Some OCR option subclasses lack `force_full_page_ocr`; honoring
-        # `do_ocr=True` is the best-effort fallback.
-        with contextlib.suppress(AttributeError):
-            opts.ocr_options.force_full_page_ocr = True
+        _force_full_page_ocr(opts.ocr_options)
 
     # Device
     if device:
@@ -212,8 +223,8 @@ def convert_pdf_docling(
         output_dir: Where to save extracted images (created if missing).
             Required for image extraction; if None, image refs are
             dropped from the markdown.
-        force_ocr: If True, set `do_ocr=True` and
-            `ocr_options.force_full_page_ocr=True`.
+        force_ocr: If True, set `do_ocr=True` and full-page OCR
+            (`ocr_options.mode`, or `force_full_page_ocr` before Docling 2.116).
         device: Maps to `accelerator_options.device`. Accepts `"auto"`,
             `"cpu"`, `"cuda"`, `"mps"`, `"xpu"`. `None` leaves Docling's
             default (`"auto"`).
@@ -262,8 +273,8 @@ def convert_pdf_docling(
 
     markdown_text = result.document.export_to_markdown()
     if heading_hierarchy:
-        # Promote first: in the usual no-title case the shift alone brings
-        # level-6 headings back inside the six-hash limit, keeping all tiers.
+        # Promote first: in the usual no-title case the shift alone brings a
+        # seven-hash level-6 heading back inside the six-hash limit.
         markdown_text = promote_headings_without_h1(markdown_text)
         markdown_text = clamp_heading_overflow(markdown_text)
     saved_images: list[Path] = []

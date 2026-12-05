@@ -10,7 +10,8 @@ from __future__ import annotations
 import copy
 import random
 import re
-from types import SimpleNamespace
+import sys
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
@@ -365,5 +366,28 @@ def test_enable_sets_real_instance_full_depth_and_parsed_pages() -> None:
     # Full depth; the 7-hash render overflow is handled at the markdown
     # layer (promotion, then clamp), not by discarding the deepest tier.
     assert opts.heading_hierarchy_options.max_level == HEADING_MAX_LEVEL == 6
-    # use_style silently finds nothing without parsed pages.
+    assert opts.generate_parsed_pages is True
+
+
+def test_parsed_pages_stay_on_for_a_docling_that_keeps_its_own_heading_lines(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A Docling that keeps its own heading lines (2.144+) still gets parsed pages:
+    # its heading-region lines level some headings differently from the full page.
+    pytest.importorskip("docling")
+    from docling.datamodel.pipeline_options import PdfPipelineOptions
+
+    class HeadingHierarchyModel:
+        def retain_parsed_lines(self, page: object) -> None:
+            return None
+
+    model = ModuleType("heading_hierarchy_model")
+    model.HeadingHierarchyModel = HeadingHierarchyModel
+    monkeypatch.setitem(
+        sys.modules, "docling.models.stages.heading_hierarchy.heading_hierarchy_model", model
+    )
+    opts = PdfPipelineOptions()
+
+    enable_heading_hierarchy(opts)
+
     assert opts.generate_parsed_pages is True

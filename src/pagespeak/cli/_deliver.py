@@ -5,9 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import typer
-from pw_foundation.exceptions import PreconditionError
 
-from ..services._deliver import deliver
+from ..services._deliver import REFUSALS, deliver
 
 
 def _default_dest(source: Path) -> Path:
@@ -67,7 +66,7 @@ def register(app: typer.Typer) -> None:
         dest = output_dir or _default_dest(source)
         try:
             result = deliver(source, dest, in_dir=in_dir)
-        except PreconditionError as refused:
+        except REFUSALS as refused:
             typer.echo(str(refused), err=True)
             raise typer.Exit(code=1) from refused
         if result.documents == 0:

@@ -2,6 +2,17 @@
 
 Notable changes to pagespeak, newest first. The project is pre-1.0 — pin to a tagged release; `main` is the development line.
 
+## 0.24.2
+
+### Changed
+- **Docling: `--force-ocr` asks for full-page OCR through `ocr_options.mode`** on Docling 2.116 or later, in place of the `force_full_page_ocr` flag Docling deprecated; an older Docling still gets the flag. The options Docling receives are the same.
+
+### Fixed
+- **`deliver` prints a refusal as one line and exits 1**, where it printed a Python traceback: a destination that is the source folder, holds it or sits inside it, and a file or a broken symlink at the destination. The web console's Deliver shows the same message.
+- **`deliver` refuses a source holding a link that leads to the destination, into it or to a folder above it**, before anything is emptied or copied. It copied the destination into itself. A link to a destination that does not exist yet can be missed when it spells the path differently, in another letter case or Unicode form.
+- **`convert <out-dir> --rerun-from ingest` refuses before deleting anything**: an output folder holds no source document to read again. It deleted the checkpoints, `images/` and `sections/`, then failed. Run `pagespeak convert <source> -o <out-dir> --rerun-from ingest`.
+- `docs/backends.md`, `docs/choosing-defaults.md`: the `--heading-hierarchy` guidance is re-measured on Docling 2.115 and 2.155 and names the version each claim holds for: bare-integer numbering came out inverted on 2.115 and not on 2.155, and the sixth heading tier stays distinct only with docling-core before 2.103.1.
+
 ## 0.24.1
 
 ### Changed

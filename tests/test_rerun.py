@@ -8,7 +8,39 @@ from pagespeak.services._rerun import (
     RERUN_STAGES,
     files_to_invalidate,
     invalidate_caches,
+    refuse_reingest_of_output_folder,
 )
+
+
+@pytest.mark.parametrize(
+    ("input_kind", "stage", "qti_mode", "refused"),
+    [
+        ("folder", "ingest", False, True),
+        ("folder", "cleanup", False, False),
+        ("folder", None, False, False),
+        ("file", "ingest", False, False),
+        ("folder", "ingest", True, False),
+    ],
+)
+def test_only_an_output_folder_is_refused_a_rerun_from_ingest(
+    tmp_path: Path, input_kind: str, stage: str | None, qti_mode: bool, refused: bool
+) -> None:
+    src = tmp_path / "doc"
+    if input_kind == "folder":
+        src.mkdir()
+    else:
+        src.write_text("# Doc\n", encoding="utf-8")
+
+    if refused:
+        with pytest.raises(ValueError) as refusal:
+            refuse_reingest_of_output_folder(src, stage, qti_mode=qti_mode)
+        message = str(refusal.value)
+        assert str(src) in message
+        assert "pagespeak convert <document> -o <output folder> --rerun-from ingest" in message
+        # The folder may be a source bundle: pointing `-o` at it deletes the bundle's pictures.
+        assert "is an output folder" not in message and f"-o {src}" not in message
+    else:
+        refuse_reingest_of_output_folder(src, stage, qti_mode=qti_mode)
 
 
 def _populate(out: Path, stem: str = "doc") -> dict[str, Path]:

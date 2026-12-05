@@ -9,7 +9,12 @@ from pathlib import Path
 import pytest
 
 from pagespeak.services import _deliver
-from pagespeak.services._deliver import _require_disjoint, strip_for_delivery
+from pagespeak.services._deliver import (
+    _links_read,
+    _require_disjoint,
+    _require_no_link_into,
+    strip_for_delivery,
+)
 
 _MASTER = "# Exam\n\nbody\n"
 
@@ -141,6 +146,154 @@ def test_overlap_refusal_matches_the_folders_over_generated_spellings(tmp_path: 
         assert got is (inside_or_same or holds), (case, src_parts, dst_parts)
         refused += got
     assert 1_000 < refused < 9_000
+
+
+@pytest.mark.parametrize("target", ["dest", "dest/sections", "holder"])
+def test_strip_refuses_a_source_holding_a_link_that_leads_to_the_destination(
+    tmp_path: Path, target: str
+) -> None:
+    src = tmp_path / "out" / "Exam 1"
+    _make_doc(src, "Exam 1")
+    dest = tmp_path / "delivery" / "Exam 1"
+    (dest / "sections").mkdir(parents=True)
+    (dest / "old.md").write_text("previous delivery\n", encoding="utf-8")
+    places = {"dest": dest, "dest/sections": dest / "sections", "holder": dest.parent}
+    (src / "sections" / "away").symlink_to(places[target], target_is_directory=True)
+
+    with pytest.raises(ValueError, match="leads to"):
+        strip_for_delivery(src, dest)
+
+    assert sorted(p.name for p in dest.iterdir()) == ["old.md", "sections"]
+    assert _source_is_whole(src, "Exam 1")
+
+
+def test_strip_refuses_a_destination_given_as_a_link_inside_the_source(tmp_path: Path) -> None:
+    src = tmp_path / "out" / "Exam 1"
+    _make_doc(src, "Exam 1")
+    elsewhere = tmp_path / "collection" / "Exam 1"
+    elsewhere.mkdir(parents=True)
+    (elsewhere / "keep.md").write_text("keep\n", encoding="utf-8")
+    (src / "linked").symlink_to(elsewhere, target_is_directory=True)
+
+    with pytest.raises(ValueError, match="leads to"):
+        strip_for_delivery(src, src / "linked")
+
+    assert sorted(p.name for p in elsewhere.iterdir()) == ["keep.md"]
+    assert _source_is_whole(src, "Exam 1")
+
+
+def test_strip_refuses_a_link_to_where_the_destination_will_be_made(tmp_path: Path) -> None:
+    src = tmp_path / "out" / "Exam 1"
+    _make_doc(src, "Exam 1")
+    dest = tmp_path / "delivery" / "Exam 1"
+    (src / "sections" / "away").symlink_to(dest, target_is_directory=True)
+
+    with pytest.raises(ValueError, match="leads to"):
+        strip_for_delivery(src, dest)
+
+    assert not dest.exists()
+
+
+@pytest.mark.parametrize(
+    ("link_to", "dest", "folds_case"),
+    [
+        ("DELIVERY/Exam 1/sections", "delivery/Exam 1", True),
+        ("DELIVERY", "delivery/Exam 1", True),
+        ("delivery/Exam 1/sections", "delivery/Exam 1", False),
+        ("delivery/new", "delivery/new/Exam 1", False),
+    ],
+    ids=["into it, other case", "above it, other case", "into it, not made", "above it, not made"],
+)
+def test_a_link_is_matched_by_place_where_it_exists_and_by_name_where_not(
+    tmp_path: Path, link_to: str, dest: str, folds_case: bool
+) -> None:
+    if folds_case and not _one_folder_has_many_spellings(tmp_path):
+        pytest.skip("this disk tells letter case apart, so a folder has one spelling")
+    src = tmp_path / "out" / "Exam 1"
+    _make_doc(src, "Exam 1")
+    if folds_case:
+        (tmp_path / "delivery" / "Exam 1" / "sections").mkdir(parents=True)
+    (src / "sections" / "away").symlink_to(tmp_path / link_to, target_is_directory=True)
+
+    with pytest.raises(ValueError, match="leads to"):
+        _require_no_link_into(src, tmp_path / dest)
+
+
+_SPELLING_LIMIT = (
+    "A link to a destination that does not exist yet can be missed when it spells the path "
+    "differently, in another letter case or Unicode form."
+)
+
+
+def test_a_link_spelling_a_destination_not_made_yet_differently_can_be_missed(
+    tmp_path: Path,
+) -> None:
+    if not _one_folder_has_many_spellings(tmp_path):
+        pytest.skip("this disk tells letter case apart, so the two spellings are two places")
+    src = tmp_path / "out" / "Exam 1"
+    _make_doc(src, "Exam 1")
+    (src / "sections" / "away").symlink_to(
+        tmp_path / "DELIVERY" / "Exam 1", target_is_directory=True
+    )
+
+    _require_no_link_into(src, tmp_path / "delivery" / "Exam 1")
+
+    root = Path(__file__).resolve().parents[1]
+    for doc in ("docs/usage.md", "CHANGELOG.md"):
+        assert _SPELLING_LIMIT in (root / doc).read_text(encoding="utf-8"), doc
+
+
+def test_a_link_inside_a_linked_folder_is_checked_too(tmp_path: Path) -> None:
+    src = tmp_path / "out" / "Exam 1"
+    _make_doc(src, "Exam 1")
+    dest = tmp_path / "delivery" / "Exam 1"
+    dest.mkdir(parents=True)
+    shelf = tmp_path / "shelf"
+    shelf.mkdir()
+    (shelf / "deeper").symlink_to(dest, target_is_directory=True)
+    (src / "images" / "more").symlink_to(shelf, target_is_directory=True)
+
+    with pytest.raises(ValueError, match="leads to"):
+        strip_for_delivery(src, dest)
+
+    assert list(dest.iterdir()) == []
+
+
+def test_a_link_loop_in_the_source_does_not_stop_the_link_check(tmp_path: Path) -> None:
+    src = tmp_path / "out" / "Exam 1"
+    _make_doc(src, "Exam 1")
+    (src / "sections" / "again").symlink_to(src / "sections", target_is_directory=True)
+    (src / "images" / "a").symlink_to(src / "images" / "b")
+    (src / "images" / "b").symlink_to(src / "images" / "a")
+
+    _require_no_link_into(src, tmp_path / "delivery" / "Exam 1")
+    assert sorted(p.name for p in _links_read(src)) == ["a", "again", "b"]
+
+
+def test_a_folder_link_that_leads_elsewhere_is_still_delivered(tmp_path: Path) -> None:
+    src = tmp_path / "out" / "Exam 1"
+    _make_doc(src, "Exam 1")
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    (shared / "extra.png").write_bytes(b"\x89PNG\r\n")
+    (src / "images" / "more").symlink_to(shared, target_is_directory=True)
+    dest = tmp_path / "delivery" / "Exam 1"
+
+    strip_for_delivery(src, dest)
+
+    assert (dest / "images" / "more" / "extra.png").read_bytes() == b"\x89PNG\r\n"
+
+
+def test_a_dot_named_link_to_the_destination_is_never_read_so_not_refused(tmp_path: Path) -> None:
+    src = tmp_path / "out" / "Exam 1"
+    _make_doc(src, "Exam 1")
+    dest = tmp_path / "delivery" / "Exam 1"
+    dest.mkdir(parents=True)
+    (src / "sections" / ".away").symlink_to(dest, target_is_directory=True)
+
+    strip_for_delivery(src, dest)
+
+    assert sorted(p.name for p in (dest / "sections").iterdir()) == ["One.md"]
 
 
 def test_strip_refuses_a_symlink_to_a_file(tmp_path: Path) -> None:

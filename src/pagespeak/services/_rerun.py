@@ -49,6 +49,7 @@ from pw_core.pipeline.cache import (
 from pw_core.pipeline.cache import (
     invalidate_caches as _invalidate_caches,
 )
+from pw_foundation.exceptions import InvalidInputError
 
 RerunStage = Literal[
     "ingest", "cleanup", "decorations", "normalize", "repair", "structure", "vision", "split"
@@ -135,10 +136,22 @@ def invalidate_caches(output_dir: Path, stage: RerunStage, source_stem: str) -> 
     return deleted
 
 
+def refuse_reingest_of_output_folder(src: Path, stage: str | None, *, qti_mode: bool) -> None:
+    """`convert` reads a folder as an output folder, which holds no source document, so
+    re-running from ingest on one could only delete its checkpoints and then fail."""
+    if stage == "ingest" and src.is_dir() and not qti_mode:
+        raise InvalidInputError(
+            f"re-running from ingest reads a source document again, and {src} is a folder: "
+            "give `convert` the document itself, "
+            "`pagespeak convert <document> -o <output folder> --rerun-from ingest`"
+        )
+
+
 __all__ = [
     "PAGESPEAK_REGISTRY",
     "RERUN_STAGES",
     "RerunStage",
     "files_to_invalidate",
     "invalidate_caches",
+    "refuse_reingest_of_output_folder",
 ]

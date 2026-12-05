@@ -7,16 +7,17 @@ bookmarks, then section numbering, then font style (in that precedence).
 Two Docling behaviours have to be corrected on our side:
 
 1. `export_to_markdown()` renders `SectionHeaderItem.level=N` as **N+1** hash
-   marks, so `max_level=6` can emit seven — past CommonMark's six-hash limit,
-   which means no parser (ours included) reads them as headings at all.
+   marks. Before docling-core 2.103.1, `max_level=6` emits seven — past
+   CommonMark's six-hash limit, so no parser (ours included) reads them as
+   headings at all; from 2.103.1 levels 5 and 6 both get six.
 2. A single `#` is reserved for `TitleItem`. A PDF that yields no title comes
    back with its whole tree starting at `##`, leaving every H1-keyed pass
    downstream with nothing to act on.
 
 The fixups compose: promotion (2) runs first, and in the usual no-title case
-it pulls a level-6 heading's seven hashes back to six — all six tiers
-survive. The overflow clamp only fires when a title exists and blocks the
-shift.
+it pulls a level-6 heading's seven hashes back to six, so all six tiers
+survive where docling-core wrote seven. The overflow clamp only fires when a
+title exists and blocks the shift.
 """
 
 from __future__ import annotations
@@ -53,9 +54,8 @@ def enable_heading_hierarchy(opts: Any) -> None:
         enabled=True,
         max_level=HEADING_MAX_LEVEL,
     )
-    # The font-style fallback reads `page.parsed_page`, which the pipeline
-    # discards unless this is set — without it `use_style` silently finds
-    # nothing and only bookmarks + numbering contribute.
+    # The font-style signal reads `page.parsed_page`. Without this, Docling before 2.144
+    # drops it, and 2.144+ keeps only heading-region lines, which levels some headings differently.
     opts.generate_parsed_pages = True
 
 
@@ -139,8 +139,8 @@ def clamp_heading_overflow(markdown: str) -> str:
     """Rewrite headings deeper than six hashes down to six.
 
     Only reachable when the document has a title (promotion couldn't shift)
-    and Docling assigned level 6, which renders as seven hashes. Fenced code
-    is skipped."""
+    and Docling assigned level 6, which docling-core before 2.103.1 renders as
+    seven hashes. Fenced code is skipped."""
     lines = markdown.split("\n")
     fenced = fence_flags(lines)
     for idx, line in enumerate(lines):

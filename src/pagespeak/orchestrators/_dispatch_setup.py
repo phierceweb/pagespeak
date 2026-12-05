@@ -255,10 +255,11 @@ def prepare_output_dir(
     upgrades `cross_refs` to "remap". Every step's position here is load-bearing.
     """
     if rerun_from is not None:
-        from ..services._rerun import RERUN_STAGES
+        from ..services._rerun import RERUN_STAGES, refuse_reingest_of_output_folder
 
         if rerun_from not in RERUN_STAGES:
             raise ValueError(f"unknown rerun_from stage: {rerun_from!r}. Valid: {RERUN_STAGES}")
+        refuse_reingest_of_output_folder(src, rerun_from, qti_mode=qti_mode)
 
     # A QTI export is also a directory, but it is a SOURCE, never dir-mode.
     doc_stem: str | None = None

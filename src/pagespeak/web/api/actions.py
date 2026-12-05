@@ -118,8 +118,7 @@ def deliver(request: Request, dir_name: str) -> Response:
     the verify gate. Returns an inline HTMX snippet showing the result,
     mirroring `pagespeak deliver`. A plain function, so FastAPI runs verify on
     a worker thread instead of the event loop; presses take turns."""
-    from pw_foundation.exceptions import PreconditionError
-
+    from pagespeak.services._deliver import REFUSALS
     from pagespeak.services._deliver import deliver as deliver_verified
 
     cfg: WebConfig = request.app.state.cfg
@@ -131,7 +130,7 @@ def deliver(request: Request, dir_name: str) -> Response:
     try:
         with _DELIVER_LOCK:
             result = deliver_verified(conv.out_dir, dest, in_dir=cfg.in_dir)
-    except PreconditionError as refused:
+    except REFUSALS as refused:
         return _error_box(str(refused))
     except (OSError, ValueError) as exc:
         return _error_box(f"delivery failed: {exc}")

@@ -342,6 +342,48 @@ def test_normalize_keeps_an_html_documents_heading_levels(tmp_path: Path) -> Non
     assert (out / "sections" / "motion-book" / "2-forces" / "2-1-push.md").is_file()
 
 
+def test_normalize_phase_hands_the_run_settings_to_normalize_document(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: dict[str, object] = {}
+
+    def record(markdown: str, **kwargs: object) -> str:
+        seen.update(kwargs, markdown=markdown)
+        return markdown
+
+    monkeypatch.setattr("pagespeak.services._normalize_step.normalize_document", record)
+    src = tmp_path / "motion.html"
+    src.write_text(
+        "<html><body><h1>Motion</h1><p>Intro.</p><h2>Forces</h2><p>Body.</p></body></html>",
+        encoding="utf-8",
+    )
+    out = tmp_path / "out"
+
+    to_markdown(
+        src,
+        output_dir=out,
+        diagrams=False,
+        stop_after="normalize",
+        normalize_headings=True,
+        normalize_headings_mode="llm_dehead",
+        normalize_headings_model="a-model",
+        pdf_backend="docling",
+        heading_hierarchy=True,
+    )
+
+    assert seen.pop("markdown") == (out / "motion.cleaned.md").read_text(encoding="utf-8")
+    seen["src"], seen["out"] = Path(str(seen["src"])).resolve(), Path(str(seen["out"])).resolve()
+    assert seen == {
+        "mode": "llm_dehead",
+        "src": src.resolve(),
+        "out": out.resolve(),
+        "pdf_backend": "docling",
+        "heading_hierarchy": True,
+        "model": "a-model",
+        "authored_in_memory": True,
+    }
+
+
 def test_resumed_normalize_reads_the_authored_claim_from_the_marker(tmp_path: Path) -> None:
     src = tmp_path / "motion.html"
     src.write_text(

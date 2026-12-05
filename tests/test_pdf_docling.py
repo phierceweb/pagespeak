@@ -174,8 +174,66 @@ def test_convert_pdf_docling_force_ocr_sets_pipeline_options(tmp_path: Path) -> 
 
     opts = captured_opts["opts"]
     assert opts.do_ocr is True
-    # force_full_page_ocr is set when the OCR options support it.
-    assert getattr(opts.ocr_options, "force_full_page_ocr", False) is True
+    mode = getattr(opts.ocr_options, "mode", None)
+    if mode is not None:  # Docling 2.116+: the mode, not the deprecated flag
+        assert mode.value == "full_page"
+    else:
+        assert opts.ocr_options.force_full_page_ocr is True
+
+
+def test_force_ocr_sets_the_ocr_mode_where_docling_has_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    import enum
+
+    import docling.datamodel.pipeline_options as pipeline_options
+
+    from pagespeak.backends._pdf_docling import _force_full_page_ocr
+
+    class Mode(enum.StrEnum):
+        FULL_PAGE = "full_page"
+        DEFAULT = "default"
+
+    monkeypatch.setattr(pipeline_options, "OcrMode", Mode, raising=False)
+    options = SimpleNamespace(mode=Mode.DEFAULT, force_full_page_ocr=False)
+
+    _force_full_page_ocr(options)
+
+    assert options.mode is Mode.FULL_PAGE
+    assert options.force_full_page_ocr is False
+
+
+def test_force_ocr_sets_the_flag_where_docling_has_no_ocr_mode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import docling.datamodel.pipeline_options as pipeline_options
+
+    from pagespeak.backends._pdf_docling import _force_full_page_ocr
+
+    monkeypatch.delattr(pipeline_options, "OcrMode", raising=False)
+    options = SimpleNamespace(force_full_page_ocr=False)
+
+    _force_full_page_ocr(options)
+
+    assert options.force_full_page_ocr is True
+
+
+def test_force_ocr_sets_the_flag_where_the_options_have_no_mode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import enum
+
+    import docling.datamodel.pipeline_options as pipeline_options
+
+    from pagespeak.backends._pdf_docling import _force_full_page_ocr
+
+    class Mode(enum.StrEnum):
+        FULL_PAGE = "full_page"
+
+    monkeypatch.setattr(pipeline_options, "OcrMode", Mode, raising=False)
+    options = SimpleNamespace(force_full_page_ocr=False)
+
+    _force_full_page_ocr(options)
+
+    assert options.force_full_page_ocr is True and not hasattr(options, "mode")
 
 
 def test_convert_pdf_docling_device_routes_to_accelerator(tmp_path: Path) -> None:

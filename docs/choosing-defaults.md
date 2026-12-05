@@ -96,7 +96,7 @@ Trigger: Marker's spec table comes out with blank cells, especially for the bott
 
 Mechanism: the source PDF has the spec table laid out beside a second column of text (e.g. a specifications-and-notes prose column); Marker merges the two columns and the spec values fall into the wrong cell or get dropped.
 
-**Do** re-run with `--pdf-backend docling --heading-hierarchy --rerun-from ingest --normalize-headings-mode llm_full`. Docling reads side-by-side tables correctly; without `--heading-hierarchy` every heading comes back at one level.
+**Do** re-run from the source with `--pdf-backend docling --heading-hierarchy --rerun-from ingest --normalize-headings-mode llm_full`. Docling reads side-by-side tables correctly; without `--heading-hierarchy` every heading comes back at one level.
 
 **Trade-offs of Docling:**
 - OCR introduces spacing / ligature noise in body text (`fi nish`, `eff ected`, doubled spaces).
@@ -109,11 +109,11 @@ On a PDF with a bookmark outline, Docling with `--heading-hierarchy` also recove
 
 Trigger: the pre-ingest peek finds a bookmark outline at least two levels deep (`pypdfium2`: `PdfDocument.get_toc()`, deepest `bm.level` ≥ 1).
 
-**Do** convert with `--pdf-backend docling --heading-hierarchy`. Docling takes heading levels from the outline instead of guessing them from font sizes; across 38 outline-bearing PDFs its levels matched the bookmarks on 91% of headings, against 62% for Marker. See [backends.md](backends.md).
+**Do** convert with `--pdf-backend docling --heading-hierarchy`. Docling takes heading levels from the outline instead of guessing them from font sizes, on Docling 2.115 and 2.155 alike. See [backends.md](backends.md).
 
 **Do not** use it for code-bearing, formula-heavy or scanned PDFs (see the backend table), and do not switch an existing Marker conversion that already has image descriptions without counting the cost: Docling's image crops don't match Marker's, so nearly every image is described again.
 
-On section numbering alone (no outline) results were mixed: the two backends came out even on most documents, Docling won clearly on `Section N.` / `N.M` manuals, and bare-integer chapter numbering can invert under Docling. Check the output before adopting either for a document class.
+On section numbering alone (no outline), Docling 2.115 can invert bare-integer chapter numbering and Docling 2.155 did not in the PDFs measured; after pagespeak's cleanup, no section sat above its chapter on either version. Check the output before adopting either backend for a document class.
 
 ### Use `--device cpu` (until you set the env var) when Marker hits the surya MPS crash
 

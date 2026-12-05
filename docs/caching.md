@@ -29,7 +29,7 @@ Two caches — `.vision-cache/<phash>.json` and `.heading-normalize-cache/<hash>
 
 So the cascade rule is: `--rerun-from <stage>` busts the target stage's OWN cache (whether structural or content-keyed) plus every downstream stage's STRUCTURAL files. Downstream content-keyed caches are PRESERVED.
 
-Concrete: `--rerun-from ingest` invalidates raw.md + images + chunks + manifest.json + `.pagespeak-hierarchy.json` (the heading-provenance marker — a stale copy would keep the repair passes gated off after a re-ingest switches backends) + the downstream snapshot files (cleaned.md, normalized.md, repaired.md, structured.md, visioned.md) + the split output, but **leaves `.vision-cache/` and `.heading-normalize-cache/` intact**. On re-run, Marker may produce identical-by-phash images that hit the vision cache for free, and the normalize LLM call may hit the heading-normalize cache if the heading list is unchanged.
+Concrete: `--rerun-from ingest` invalidates raw.md + images + chunks + manifest.json + `.pagespeak-hierarchy.json` (the heading-provenance marker — a stale copy would keep the repair passes gated off after a re-ingest switches backends) + the downstream snapshot files (cleaned.md, normalized.md, repaired.md, structured.md, visioned.md) + the split output, but **leaves `.vision-cache/` and `.heading-normalize-cache/` intact**. On re-run, Marker may produce identical-by-phash images that hit the vision cache for free, and the normalize LLM call may hit the heading-normalize cache if the heading list is unchanged. It reads the source document again, so run it on the source (`pagespeak convert <source> -o <out> --rerun-from ingest`); on an output folder `convert` refuses it before deleting anything.
 
 To force a brand-new run with all caches gone, use `rm -rf <output_dir>` or chain `--rerun-from vision` after `--rerun-from ingest` (each invalidation is composable).
 
@@ -189,6 +189,6 @@ diff -r ./out/.baselines/pre-change/sections/ ./out/sections/
 | Re-test normalize (heading levels) | `--rerun-from normalize` |
 | Re-test post-LLM heading repair | `--rerun-from repair` |
 | Re-test vision/diagram extraction (deletes `.vision-cache`) | `--rerun-from vision` |
-| Re-test the whole pipeline (e.g. backend swap) | `--rerun-from ingest` |
+| Re-test the whole pipeline (e.g. backend swap) | `--rerun-from ingest`, given the source document (refused on an output folder) |
 | Stage a re-test for later | `pagespeak invalidate <out> <stage>` |
 | Force a brand-new run | `rm -rf <out>` |

@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from pagespeak.orchestrators._dispatch_setup import prepare_output_dir
 
 
@@ -68,6 +70,35 @@ def test_no_baseline_when_the_version_is_unchanged(tmp_path: Path) -> None:
         allow_partial_ingest=False,
     )
     assert not (out / ".baselines").exists()
+
+
+def _listing(root: Path) -> dict[str, bytes | str]:
+    return {
+        str(p.relative_to(root)): "dir" if p.is_dir() else p.read_bytes()
+        for p in sorted(root.rglob("*"))
+    }
+
+
+def test_rerun_from_ingest_on_an_output_folder_is_refused_before_anything_changes(
+    tmp_path: Path,
+) -> None:
+    """An output folder holds no source, so re-reading one can only delete the
+    checkpoints and then fail on the missing `raw.md`."""
+    out = _converted_dir(tmp_path, version="0.0.1-previous")
+    before = _listing(tmp_path)
+
+    with pytest.raises(ValueError, match="pagespeak convert <document> -o <output folder>"):
+        prepare_output_dir(
+            out,
+            None,
+            qti_mode=False,
+            rerun_from="ingest",
+            cross_refs="keep",
+            cross_refs_was_default=False,
+            allow_partial_ingest=False,
+        )
+
+    assert _listing(tmp_path) == before
 
 
 def test_unknown_rerun_stage_is_rejected_before_anything_is_touched(tmp_path: Path) -> None:

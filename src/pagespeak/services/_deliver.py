@@ -14,16 +14,19 @@ modified.
 from __future__ import annotations
 
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from pw_foundation.exceptions import PreconditionError
+from pw_foundation.exceptions import FlowException, InvalidInputError, PreconditionError
 from pw_foundation.log import get_logger
 
 from ._rerun import PAGESPEAK_REGISTRY
 
 logger = get_logger(__name__)
+
+# What `deliver` raises when it refuses its arguments; a caller shows the message alone.
+REFUSALS: tuple[type[Exception], ...] = (FlowException, NotADirectoryError)
 
 # Deliverable subdirs copied wholesale; everything else is filtered.
 _DELIVERABLE_DIRS: frozenset[str] = frozenset({"images", "sections"})
@@ -96,7 +99,9 @@ def _require_disjoint(src: Path, dst: Path) -> None:
     source — otherwise delivery deletes the tree it is about to read."""
     s, d = src.resolve(), dst.resolve()
     if _is_or_holds(s, d) or _is_or_holds(d, s):
-        raise ValueError(f"delivery destination must be outside the source tree: {d} overlaps {s}")
+        raise InvalidInputError(
+            f"delivery destination must be outside the source tree: {d} overlaps {s}"
+        )
 
 
 def _is_or_holds(folder: Path, other: Path) -> bool:
@@ -105,6 +110,53 @@ def _is_or_holds(folder: Path, other: Path) -> bool:
     return folder.exists() and any(
         p.exists() and p.samefile(folder) for p in (other, *other.parents)
     )
+
+
+def _require_no_link_into(src: Path, dst: Path) -> None:
+    """Delivery follows links in the source, so one that leads to the destination,
+    into it, or to a folder above it would copy the destination into itself."""
+    for link in _links_read(src):
+        if _leads_into(link, dst):
+            raise InvalidInputError(
+                f"delivery destination must be outside the source tree: {link} leads to "
+                f"{dst.resolve()}"
+            )
+
+
+def _links_read(src: Path) -> Iterator[Path]:
+    """Every link in `src` and the folders under it, through folder links, skipping
+    dot-named entries as delivery does."""
+    seen: set[tuple[int, int]] = set()
+    folders = [src]
+    while folders:
+        folder = folders.pop()
+        try:
+            info = folder.stat()
+            if (info.st_dev, info.st_ino) in seen:
+                continue
+            seen.add((info.st_dev, info.st_ino))
+            entries = sorted(folder.iterdir())
+        except OSError:
+            continue
+        for entry in entries:
+            if entry.name.startswith("."):
+                continue
+            if entry.is_symlink():
+                yield entry
+            if entry.is_dir():
+                folders.append(entry)
+
+
+def _leads_into(link: Path, dst: Path) -> bool:
+    try:
+        target, dest = link.resolve(), dst.resolve()
+    except (OSError, RuntimeError):  # a link loop: delivery cannot follow it either
+        return False
+    # A destination not made yet has no identity, so it is compared by name.
+    if target == dest or dest in target.parents or target in dest.parents:
+        return True
+    reached = next((p for p in (target, *target.parents) if p.exists()), None)
+    return (reached is not None and _is_or_holds(dst, reached)) or _is_or_holds(target, dst)
 
 
 def _empty(folder: Path) -> None:
@@ -124,19 +176,22 @@ def strip_for_delivery(source: str | Path, dest: str | Path) -> DeliveryResult:
     An existing `dest` — a folder, or a symlink to one — is emptied and refilled
     in place, so a finished delivery matches the current source (no stale orphans)
     and a `dest` that is a link keeps pointing at the same folder. A broken
-    symlink or a file at `dest` is refused. Only `dest`'s contents are ever
-    deleted; `source` is read-only. A run that stops partway leaves `dest`
-    incomplete.
+    symlink or a file at `dest` is refused, and so is a `source` holding a link
+    that leads to `dest`, into it, or to a folder above it (by name while `dest`
+    does not exist). Only `dest`'s
+    contents are ever deleted; `source` is read-only. A run that stops partway
+    leaves `dest` incomplete.
     """
     src = Path(source)
     dst = Path(dest)
     if not src.is_dir():
         raise NotADirectoryError(f"delivery source is not a directory: {src}")
-    _require_disjoint(src, dst)
     if dst.is_symlink() and not dst.exists():
         raise NotADirectoryError(
             f"delivery destination is a broken symlink: {dst} -> {dst.readlink()}"
         )
+    _require_disjoint(src, dst)
+    _require_no_link_into(src, dst)
     if dst.exists():
         if not dst.is_dir():
             raise NotADirectoryError(f"delivery destination is not a directory: {dst}")
@@ -195,4 +250,11 @@ def _deliver_tree(src_dir: Path, dest_dir: Path, counts: _Counts) -> None:
             _deliver_tree(entry, dest_dir / entry.name, counts)
 
 
-__all__ = ["DeliveryResult", "deliver", "is_delivered", "is_master_md", "strip_for_delivery"]
+__all__ = [
+    "REFUSALS",
+    "DeliveryResult",
+    "deliver",
+    "is_delivered",
+    "is_master_md",
+    "strip_for_delivery",
+]

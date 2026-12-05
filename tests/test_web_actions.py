@@ -227,6 +227,22 @@ def test_deliver_refuses_a_document_that_fails_verify(monkeypatch, tmp_path):
     assert not (conv / "delivery" / "doc").exists()
 
 
+def test_deliver_refusal_reads_as_the_command_line_prints_it(monkeypatch, tmp_path):
+    client, conv = _client(monkeypatch, tmp_path)
+    out = conv / "out" / "doc"
+    out.mkdir(parents=True)
+    (out / "Doc.md").write_text("# master", encoding="utf-8")
+    (conv / "delivery").mkdir()
+    (conv / "delivery" / "doc").write_text("not a folder\n", encoding="utf-8")
+
+    r = client.post("/api/deliver/doc")
+
+    assert r.status_code == 200
+    assert "delivery destination is not a directory" in r.text
+    assert "delivery failed" not in r.text
+    assert (conv / "delivery" / "doc").read_text(encoding="utf-8") == "not a folder\n"
+
+
 def test_deliver_without_master_md_reports_nothing(monkeypatch, tmp_path):
     # An out dir that only has a raw checkpoint (no final .md yet) reports
     # "nothing to deliver", not a 500.
