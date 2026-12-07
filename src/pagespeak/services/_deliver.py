@@ -14,13 +14,22 @@ modified.
 from __future__ import annotations
 
 import shutil
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 from pw_foundation.exceptions import FlowException, InvalidInputError, PreconditionError
 from pw_foundation.log import get_logger
 
+from ._deliver_paths import (
+    _empty,
+    _is_or_holds,
+    _require_disjoint,
+    _require_no_link_into,
+    make_destination,
+    remove_made,
+)
+from ._deliver_paths import _links_read as _links_read
 from ._rerun import PAGESPEAK_REGISTRY
 
 logger = get_logger(__name__)
@@ -35,9 +44,7 @@ _SKIP_DIRS: frozenset[str] = frozenset({"chunks"})
 
 
 def _checkpoint_md_suffixes() -> frozenset[str]:
-    """Stage-checkpoint `.md` suffixes (e.g. ``.raw.md``), derived from the
-    pipeline stage registry so a newly added stage's checkpoint is dropped
-    from delivery automatically — no hardcoded list to drift."""
+    """Stage-checkpoint `.md` suffixes (``.raw.md`` …), read from the stage registry."""
     return frozenset(
         tmpl.replace("{stem}", "")
         for stage in PAGESPEAK_REGISTRY.stages
@@ -94,78 +101,116 @@ class DeliveryResult:
     files: int
 
 
-def _require_disjoint(src: Path, dst: Path) -> None:
-    """The destination is emptied, so it must not be, contain, or sit inside the
-    source — otherwise delivery deletes the tree it is about to read."""
-    s, d = src.resolve(), dst.resolve()
-    if _is_or_holds(s, d) or _is_or_holds(d, s):
-        raise InvalidInputError(
-            f"delivery destination must be outside the source tree: {d} overlaps {s}"
-        )
+def _read_folders(folder: Path) -> tuple[list[Path], list[Path]]:
+    """The folders delivery reads in `folder`: the deliverable folders it copies
+    (when `folder` holds a master) and the folders it walks for nested documents."""
+    entries = sorted(folder.iterdir())
+    folders = [e for e in entries if e.is_dir()]
+    has_master = any(e.is_file() and is_master_md(e.name) for e in entries)
+    copied = [e for e in folders if e.name in _DELIVERABLE_DIRS] if has_master else []
+    walked = [
+        e
+        for e in folders
+        if e.name not in _DELIVERABLE_DIRS | _SKIP_DIRS and not e.name.startswith(".")
+    ]
+    return copied, walked
 
 
-def _is_or_holds(folder: Path, other: Path) -> bool:
-    """Whether `folder` is `other` or a folder above it. Compared as files, not
-    names: a case-insensitive disk spells one folder many ways."""
-    return folder.exists() and any(
-        p.exists() and p.samefile(folder) for p in (other, *other.parents)
-    )
+_Node = tuple[int, int, bool]
 
 
-def _require_no_link_into(src: Path, dst: Path) -> None:
-    """Delivery follows links in the source, so one that leads to the destination,
-    into it, or to a folder above it would copy the destination into itself."""
-    for link in _links_read(src):
-        if _leads_into(link, dst):
-            raise InvalidInputError(
-                f"delivery destination must be outside the source tree: {link} leads to "
-                f"{dst.resolve()}"
-            )
+def _subfolders(folder: Path, copying: bool) -> list[tuple[Path, bool]]:
+    """What delivery reads under `folder`; inside a copied folder, every subfolder not
+    dot-named (what `copytree` with `_left_behind` reads)."""
+    if copying:
+        entries = sorted(folder.iterdir())
+        return [(e, True) for e in entries if e.is_dir() and not e.name.startswith(".")]
+    copied, walked = _read_folders(folder)
+    return [(e, True) for e in copied] + [(e, False) for e in walked]
 
 
-def _links_read(src: Path) -> Iterator[Path]:
-    """Every link in `src` and the folders under it, through folder links, skipping
-    dot-named entries as delivery does."""
-    seen: set[tuple[int, int]] = set()
-    folders = [src]
-    while folders:
-        folder = folders.pop()
+def _holding_target(link: Path, home: Path) -> Path | None:
+    """The target of folder link `link` when it is `home` or a folder above it."""
+    if not link.is_symlink():
+        return None
+    try:
+        target = link.resolve()
+    except (OSError, RuntimeError):
+        return None
+    return target if _is_or_holds(target, home) else None
+
+
+def _require_no_loop(src: Path) -> None:
+    """Delivery follows folder links, so one that leads back to a folder it is still
+    reading would copy without end. A link to `src` or above it is refused unwalked."""
+    home = src.resolve()
+    on_path: dict[_Node, Path] = {}
+    done: set[_Node] = set()
+    stack: list[tuple[Path, bool, _Node | None]] = [(src, False, None)]
+    while stack:
+        folder, copying, leaving = stack.pop()
+        if leaving is not None:
+            del on_path[leaving]
+            done.add(leaving)
+            continue
         try:
             info = folder.stat()
-            if (info.st_dev, info.st_ino) in seen:
-                continue
-            seen.add((info.st_dev, info.st_ino))
-            entries = sorted(folder.iterdir())
         except OSError:
             continue
-        for entry in entries:
-            if entry.name.startswith("."):
-                continue
-            if entry.is_symlink():
-                yield entry
-            if entry.is_dir():
-                folders.append(entry)
+        node = (info.st_dev, info.st_ino, copying)
+        if node in on_path:
+            raise InvalidInputError(
+                "delivery source holds a folder link that leads back into itself: "
+                f"{folder} is {on_path[node]}"
+            )
+        if node in done:
+            continue
+        try:
+            subs = _subfolders(folder, copying)
+        except OSError:
+            continue
+        on_path[node] = folder
+        stack.append((folder, copying, node))
+        for sub, sub_copying in reversed(subs):
+            if (target := _holding_target(sub, home)) is not None:
+                raise InvalidInputError(
+                    "delivery source holds a folder link that leads back to a folder "
+                    f"holding it: {sub} -> {target}"
+                )
+            stack.append((sub, sub_copying, None))
 
 
-def _leads_into(link: Path, dst: Path) -> bool:
+def _prepare(src: Path, dst: Path) -> list[Path]:
+    """Every refusal, before anything is read or written; returns the folders made
+    for `dst`."""
+    if not src.is_dir():
+        raise NotADirectoryError(f"delivery source is not a directory: {src}")
+    if dst.is_symlink() and not dst.exists():
+        raise NotADirectoryError(
+            f"delivery destination is a broken symlink: {dst} -> {dst.readlink()}"
+        )
+    if dst.exists() and not dst.is_dir():
+        raise NotADirectoryError(f"delivery destination is not a directory: {dst}")
+    _require_disjoint(src, dst)
+    _require_no_loop(src)
+    made = make_destination(dst)
     try:
-        target, dest = link.resolve(), dst.resolve()
-    except (OSError, RuntimeError):  # a link loop: delivery cannot follow it either
-        return False
-    # A destination not made yet has no identity, so it is compared by name.
-    if target == dest or dest in target.parents or target in dest.parents:
-        return True
-    reached = next((p for p in (target, *target.parents) if p.exists()), None)
-    return (reached is not None and _is_or_holds(dst, reached)) or _is_or_holds(target, dst)
+        _require_no_link_into(src, dst)
+    except InvalidInputError:
+        remove_made(made)
+        raise
+    return made
 
 
-def _empty(folder: Path) -> None:
-    """Delete everything inside `folder`, keeping the folder and any link to it."""
-    for child in folder.iterdir():
-        if child.is_dir() and not child.is_symlink():
-            shutil.rmtree(child)
-        else:
-            child.unlink()
+def _fill(src: Path, dst: Path, *, refill: bool) -> DeliveryResult:
+    if refill:
+        _empty(dst)
+    counts = _Counts()
+    _deliver_tree(src, dst, counts)
+    logger.info(
+        "delivery_complete dest=%s documents=%d files=%d", dst, counts.documents, counts.files
+    )
+    return DeliveryResult(dest=dst, documents=counts.documents, files=counts.files)
 
 
 def strip_for_delivery(source: str | Path, dest: str | Path) -> DeliveryResult:
@@ -176,50 +221,43 @@ def strip_for_delivery(source: str | Path, dest: str | Path) -> DeliveryResult:
     An existing `dest` — a folder, or a symlink to one — is emptied and refilled
     in place, so a finished delivery matches the current source (no stale orphans)
     and a `dest` that is a link keeps pointing at the same folder. A broken
-    symlink or a file at `dest` is refused, and so is a `source` holding a link
-    that leads to `dest`, into it, or to a folder above it (by name while `dest`
-    does not exist). Only `dest`'s
-    contents are ever deleted; `source` is read-only. A run that stops partway
-    leaves `dest` incomplete.
+    symlink or a file at `dest` is refused, and so is a `source` holding a folder
+    link that leads back into it, or a link that leads to `dest`, into it, or to a
+    folder above it. Folders made for `dest` are removed again on a refusal or
+    when `source` holds no document. Only `dest`'s contents are ever deleted;
+    `source` is read-only. A run that stops partway leaves `dest` incomplete.
     """
-    src = Path(source)
-    dst = Path(dest)
-    if not src.is_dir():
-        raise NotADirectoryError(f"delivery source is not a directory: {src}")
-    if dst.is_symlink() and not dst.exists():
-        raise NotADirectoryError(
-            f"delivery destination is a broken symlink: {dst} -> {dst.readlink()}"
-        )
-    _require_disjoint(src, dst)
-    _require_no_link_into(src, dst)
-    if dst.exists():
-        if not dst.is_dir():
-            raise NotADirectoryError(f"delivery destination is not a directory: {dst}")
-        _empty(dst)
-
-    counts = _Counts()
-    _deliver_tree(src, dst, counts)
-    logger.info(
-        "delivery_complete dest=%s documents=%d files=%d", dst, counts.documents, counts.files
-    )
-    return DeliveryResult(dest=dst, documents=counts.documents, files=counts.files)
+    src, dst = Path(source), Path(dest)
+    made = _prepare(src, dst)
+    result = _fill(src, dst, refill=not made)
+    if not result.documents:
+        remove_made(made)
+    return result
 
 
 def deliver(source: str | Path, dest: str | Path, *, in_dir: Path | None = None) -> DeliveryResult:
-    """`strip_for_delivery` behind the verify gate: raises PreconditionError,
-    naming each verdict file, while any document under `source` fails verify.
-    A source holding no document delivers nothing and leaves `dest` as it is.
-    `in_dir` is where verify looks for source PDFs (default: beside each
-    document's `out` folder, see `default_in_dir`)."""
+    """`strip_for_delivery` behind the verify gate: the paths are checked first,
+    then verify; raises PreconditionError, naming each verdict file, while any
+    document under `source` fails verify. A source holding no document delivers
+    nothing and leaves `dest` as it is. `in_dir` is where verify looks for source
+    PDFs (default: beside each document's `out` folder, see `default_in_dir`)."""
     from ._verify import require_deliverable  # _verify imports this module
 
     if Path(source).name in _DELIVERABLE_DIRS | _SKIP_DIRS:
         raise PreconditionError(
             f"delivery refused: {source} is part of a document; deliver its folder instead"
         )
-    if not require_deliverable(Path(source), in_dir=in_dir):
-        return DeliveryResult(dest=Path(dest), documents=0, files=0)
-    return strip_for_delivery(source, dest)
+    src, dst = Path(source), Path(dest)
+    made = _prepare(src, dst)
+    try:
+        ready = require_deliverable(src, in_dir=in_dir)
+    except BaseException:
+        remove_made(made)
+        raise
+    if not ready:
+        remove_made(made)
+        return DeliveryResult(dest=dst, documents=0, files=0)
+    return _fill(src, dst, refill=not made)
 
 
 def _deliver_tree(src_dir: Path, dest_dir: Path, counts: _Counts) -> None:
@@ -227,27 +265,20 @@ def _deliver_tree(src_dir: Path, dest_dir: Path, counts: _Counts) -> None:
     master `.md` is one document, delivered with its `sections/` and `images/`;
     dirs without are traversed for nested documents (the export → per-exam
     fan-out), and their own `sections/` or `images/` are not a document."""
-    entries = sorted(src_dir.iterdir())
-    masters = [e for e in entries if e.is_file() and is_master_md(e.name)]
+    masters = sorted(e for e in src_dir.iterdir() if e.is_file() and is_master_md(e.name))
+    copied, walked = _read_folders(src_dir)
     if masters:
         dest_dir.mkdir(parents=True, exist_ok=True)
         counts.documents += 1
         for master in masters:
             shutil.copy2(master, dest_dir / master.name)
             counts.files += 1
-        for sub in (e for e in entries if e.is_dir() and e.name in _DELIVERABLE_DIRS):
-            target = dest_dir / sub.name
-            shutil.copytree(sub, target, ignore=_left_behind(src_dir))
-            counts.files += sum(1 for p in target.rglob("*") if p.is_file())
-
-    for entry in entries:
-        if (
-            entry.is_dir()
-            and entry.name not in _DELIVERABLE_DIRS
-            and entry.name not in _SKIP_DIRS
-            and not entry.name.startswith(".")
-        ):
-            _deliver_tree(entry, dest_dir / entry.name, counts)
+    for sub in copied:
+        target = dest_dir / sub.name
+        shutil.copytree(sub, target, ignore=_left_behind(src_dir))
+        counts.files += sum(1 for p in target.rglob("*") if p.is_file())
+    for entry in walked:
+        _deliver_tree(entry, dest_dir / entry.name, counts)
 
 
 __all__ = [

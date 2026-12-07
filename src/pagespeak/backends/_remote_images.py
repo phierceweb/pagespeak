@@ -1,20 +1,8 @@
-"""Download remote image refs in HTML-derived markdown to local files.
+"""Download remote image refs in HTML-derived markdown into ``<output_dir>/images/``,
+the only place the vision pass reads.
 
-MarkItDown converts an HTML document by preserving its ``<img src="http…">``
-tags as remote markdown image refs — it never downloads the binaries. The
-pagespeak vision pass only processes images that live locally under
-``<output_dir>/images/``, so a converted HTML doc's figures would be invisible
-to vision. This module closes that gap over ``pw_core.fetch.images``, which
-owns the download / naming / retarget mechanics (and the SSRF guard); what
-lives here is the pagespeak-side policy: the ``PAGESPEAK_*`` operator knobs and
-the pipeline entry points. Mirrors what ``_docx._extract_epub_media`` +
-``_retarget_image_refs`` do for EPUB.
-
-Runs in the ingest step, so the emitted ``<stem>.raw.md`` already carries
-local paths and every downstream phase inherits them. On by default for HTML
-ingest; gated by ``PAGESPEAK_DOWNLOAD_REMOTE_IMAGES``. A file already on disk
-(same dest) is reused, not re-fetched; a failed download keeps its remote URL
-so the ref still resolves in a browser.
+``pw_core.fetch.images`` downloads, names and retargets (with its SSRF guard); this
+module holds the ``PAGESPEAK_*`` knobs and the pipeline entry points.
 """
 
 from __future__ import annotations
@@ -48,13 +36,8 @@ class _BytesFetcher(Protocol):
 
 
 def download_remote_images_enabled() -> bool:
-    """Whether HTML ingest downloads remote images (default on).
-
-    Operational toggle (env-configurable) —
-    ``PAGESPEAK_DOWNLOAD_REMOTE_IMAGES=0`` disables it (leave remote refs as
-    external URLs; the vision pass then can't see HTML figures). Read at call
-    time so a long-lived process picks up ``.env`` changes between docs.
-    """
+    """Whether HTML ingest downloads remote images: ``PAGESPEAK_DOWNLOAD_REMOTE_IMAGES``,
+    default on, read at each call."""
     return bool(
         resolve_bool(None, DOWNLOAD_REMOTE_IMAGES_ENV_VAR, default=DEFAULT_DOWNLOAD_REMOTE_IMAGES)
     )
@@ -99,7 +82,8 @@ def download_remote_images(
     """Download remote/relative image refs to ``output_dir/images/``; retarget local.
 
     Returns ``(rewritten_markdown, saved_paths)``. ``http(s)://`` image refs
-    are always downloaded. When ``base_url`` is given, relative refs
+    are downloaded, except the shapes docs/format-support.md § HTML says stay
+    remote. When ``base_url`` is given, relative refs
     (``../Storage/foo.png`` — typical of HTML web-help exports) are resolved
     against it and downloaded too; without it they're left untouched for the
     browser. Non-image refs, refs blocked by the SSRF guard, and refs whose

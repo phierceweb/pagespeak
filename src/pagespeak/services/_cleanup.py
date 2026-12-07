@@ -1,14 +1,5 @@
-"""Cleanup pipeline for normalizing raw backend markdown.
-
-`cleanup_markdown(text, level)` orchestrates the passes.
-
-Module layout: the per-line transforms live in `_cleanup_transforms.py`, the
-whole-text structural passes in `_cleanup_structure.py` and
-`_cleanup_front_matter.py`, and the shared regex table in `_cleanup_regexes.py`.
-This module keeps the orchestrator + table normalization + the `CleanupLevel` /
-`CrossRefs` types, and re-exports every pass function so the public + test +
-`_cleanup_diagnose` surface is unchanged.
-"""
+"""Cleanup pipeline for normalizing raw backend markdown: `cleanup_markdown(text, level)`
+runs the passes the `_cleanup_*` modules define."""
 
 from __future__ import annotations
 
@@ -30,6 +21,9 @@ from ._cleanup_html import (
     convert_embedded_html_blocks,
     preformatted_block_flags,
     strip_script_style_blocks,
+)
+from ._cleanup_links import (
+    repair_split_url_links as repair_split_url_links,
 )
 from ._cleanup_regexes import (
     EMPTY_HEADING_RE,
@@ -110,13 +104,8 @@ CrossRefs = Literal["keep", "strip", "remap"]
 
 
 def is_image_only_line(line: str) -> bool:
-    """A bare `![](path)` with empty alt text — treated as page decoration.
-
-    Image refs with non-empty alt text (`![Caption](path)`) are content, not
-    decoration, and are NOT dropped by aggressive cleanup. The diagram pass
-    populates alt text from the vision-extracted caption, so anything still
-    bare here had no useful caption.
-    """
+    """A bare `![](path)` with empty alt text, which aggressive cleanup drops as page
+    decoration; an image with alt text is content."""
     return IMAGE_ONLY_RE.match(line.strip()) is not None
 
 
@@ -199,17 +188,8 @@ def normalize_table_block(block_lines: list[str]) -> list[str]:
 
 
 def _preserve_list_indent(original: str, normalized: str) -> str:
-    """Re-apply ``original``'s leading indent to ``normalized`` when it
-    is a list item.
-
-    A nested list item's leading indentation encodes its nesting depth
-    (structural). The per-line leading-whitespace strip would otherwise
-    flatten every list to column 0 (the list-flatten regression). For a
-    list item we keep the original indent; every
-    non-list line passes through with ``normalized`` (leading/trailing
-    whitespace stripped; internal spacing preserved verbatim —
-    internal runs never break markdown).
-    """
+    """``normalized``, with ``original``'s leading indent put back on a list item, where
+    the indent encodes nesting depth."""
     m = LEADING_WS_RE.match(original)
     indent = m.group(0) if m else ""
     body = normalized.lstrip()
@@ -259,27 +239,17 @@ def cleanup_markdown(
         logger.info("cleanup_stripped_script_style_blocks count=%d", scripts_stripped)
     text = convert_embedded_html_blocks(text)
 
-    # Decode HTML entities the backend left in the markdown (`T3 &lt; 34F` →
-    # `T3 < 34F`) so every downstream pass + the RAG sees the real char. Always
-    # correct on extracted content; runs first so heading/outline detection and
-    # the line loop see decoded text.
+    # Before every other pass, so they all see `<` rather than `&lt;`.
     text = decode_html_entities(text)
 
-    # Collapse converter-debris emphasis pileups (`****word****` from Marker's
-    # doubled bold or markdownify'd nested quiz-stem emphasis) to `**word**`.
-    # Always-correct on extracted content; runs as a whole-text pass before the
-    # per-line loop so the heading branch and the audit see repaired markers.
+    # `****word****` → `**word**` before the line loop, so the heading branch sees
+    # repaired markers.
     text = collapse_shattered_emphasis(text)
 
     aggressive = level == "aggressive"
 
-    # Outline-to-heading PRE-pass — runs BEFORE the per-line loop, which
-    # `.strip()`s away the leading whitespace that encodes outline depth.
-    # When it fires the doc is DOCX-shaped (no Marker), so `demote_prose_
-    # heading` (built for Marker's false positives) would only hurt here,
-    # demoting legitimate long-sentence-shaped section titles. Track the
-    # outline-doc state so the heading branch can skip prose-demote.
-    # A backend that read the structure earns the same skip.
+    # Before the line loop, whose `.strip()` loses the indent that encodes outline depth.
+    # An outline doc, or one whose structure was read, skips the prose-heading demote.
     text, outline_promoted = promote_outline(text)
     is_outline_doc = outline_promoted > 0 or structure_authoritative
     if stats is not None:
@@ -319,9 +289,7 @@ def cleanup_markdown(
 
         if aggressive:
             if _TOC_HEADING_LINE_RE.match(line):
-                # Normalize the heading but preserve any TOC table that follows.
-                # stripped TOC table rows entirely, but on some real-world
-                # docs that table is the only TOC the doc has — preserve it.
+                # A TOC table after the heading may be the doc's only TOC, so it stays.
                 out.append("## Table of Contents")
                 blank_run = 0
                 continue
@@ -332,13 +300,8 @@ def cleanup_markdown(
         if aggressive:
             line = strip_page_spans(line)
         line = strip_html_inline_tags(line)
-        # Preserve the author's internal spacing — a run of spaces
-        # mid-line (e.g. a space-laid pseudo-diagram `foo    bar`) never
-        # breaks markdown, so it is kept verbatim. Only leading/trailing
-        # whitespace is normalized: a leading run would mis-form an
-        # indented code block (markdown-breaking) and a trailing run is
-        # a stray hard break. `.strip()` handles both; structural list
-        # indent is then re-applied by `_preserve_list_indent`.
+        # Only the ends are trimmed: a leading run would make an indented code block.
+        # A list item's indent is put back; inner spacing stays as written.
         line = _preserve_list_indent(line, line.strip())
         line = repair_broken_cross_ref(line)
         if cross_refs == "strip":
@@ -346,52 +309,30 @@ def cleanup_markdown(
         elif cross_refs == "remap":
             line = remap_page_refs(line, anchor_map)
         line = unescape_underscores(line)
+        # After the unescape, so a visible `a\_b` reads as the target's `a_b`.
+        line = repair_split_url_links(line)
         line = promote_numbered_heading(line)
-        # Strip page-anchor spans from heading lines: Marker emits
-        # `## <span id="page-X-Y"></span>Title` for many PDFs; left in place
-        # the spans leak into split filenames + breadcrumbs. With
-        # `cross_refs="keep"` (default) each stripped anchor is re-emitted on
-        # the line after the heading so `[label](#page-X-Y)` refs still
-        # resolve; aggressive mode strips them without restoring.
+        # A heading's `<span id="page-X-Y">` would leak into split file names; with
+        # `cross_refs="keep"` it is re-emitted below the heading so refs still resolve.
         preserved_anchors: list[str] = []
         if line.lstrip().startswith("#"):
             if not aggressive and cross_refs == "keep":
                 preserved_anchors = [f'<span id="{m}"></span>' for m in PAGE_SPAN_RE.findall(line)]
             line = strip_page_spans(line).rstrip()
-            # also strip the broader Marker-pollution patterns
-            # that the simple `strip_page_spans` doesn't catch — broken-
-            # markup span tags inside link brackets, `[label](#page-X-Y)`
-            # cross-ref wrapping around the title text, and dangling
-            # `](#page-X-Y)` orphan tails. Heading-line-only so body
-            # cross-refs (which are legitimate navigation) stay intact.
-            # The well-formed span anchors are already preserved into
-            # `preserved_anchors` above for re-emit on the line below.
+            # Heading lines only: in body text a page cross-ref is real navigation.
             hash_match = re.match(r"^(\s*#{1,6}\s+)(.*)$", line)
             if hash_match:
                 prefix, body = hash_match.group(1), hash_match.group(2)
                 line = prefix + strip_marker_pollution(body)
-            # All heading-quality transforms (chapter-promote,
-            # numbered-depth lock, emphasis-strip, prose-demote, the
-            # scaffold/TOC/shell demotes) now live in the
-            # `_cleanup_diagnose` detect→correct engine, applied
-            # post-loop in the load-bearing promotes-before-demotes
-            # order. This per-line heading branch only does the
-            # anchor-preserving span / Marker-pollution strip above —
-            # NOT heading-quality decisions ("brute down one path").
+            # Heading-level decisions are made after the loop, in `_cleanup_diagnose`.
         line = normalize_list_bullet(line)
-        # Internal spacing preserved; only a trailing run (stray hard
-        # break) is normalized here (leading already handled above / by
-        # list-bullet normalization).
+        # A trailing run is a stray hard break.
         line = _preserve_list_indent(line, line.rstrip())
 
         if is_table_line(line):
             table_buf.append(line)
-            # Table rows are non-blank content, so they break a blank run — same
-            # as line 354 does for other non-blank lines. Without this reset, a
-            # blank line *before* a table and the blank *after* it count as
-            # consecutive (the rows between are skipped via `continue`), so the
-            # trailing separator is dropped by the `blank_run <= 1` dedup and the
-            # next table glues onto this one (the 2-col-then-wide-table wipe).
+            # Without the reset the blanks before and after the table count as one
+            # run, and the next table glues onto this one.
             blank_run = 0
             continue
         if table_buf:
@@ -416,11 +357,7 @@ def cleanup_markdown(
         logger.info("cleanup_dropped_empty_headings count=%d", empty_headings)
     out = _dedupe_heading_lines(out)
 
-    # Whole-text heading-demotion passes. Detect→correct: dispatched
-    # through the ordered registry in `_cleanup_diagnose` instead of a
-    # hard-coded sequence — each pass self-diagnoses and no-ops when
-    # its pattern is absent. Lazy import breaks the import cycle
-    # (`_cleanup_diagnose` reuses this module's pass functions).
+    # Lazy: `_cleanup_diagnose` imports this module's passes.
     from ._cleanup_diagnose import apply_heading_demotions
 
     out_text = "\n".join(out)

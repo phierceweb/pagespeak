@@ -56,6 +56,11 @@ CROSS_REF_BROKEN_RE = re.compile(r"\[?([A-Za-z][^\]]{1,80})\]?\(#(page-\d+-\d+)\
 
 PAGE_REF_RE = re.compile(r"\[([^\]]+)\]\(#(page-\d+-\d+)\)")
 
+# `[text](target)`, not an image ref or an escaped `\[`; a target with a space or parenthesis (a title) never matches.
+INLINE_LINK_RE = re.compile(r"(?<![!\\])\[([^\[\]]*)\]\(([^()\s]+)\)")
+
+INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
+
 TOC_PAGE_NUM_SUFFIX_RE = re.compile(r"\s+\d{1,4}\s*$")
 
 EMPHASIS_MARKER_RE = re.compile(r"\*\*|__")

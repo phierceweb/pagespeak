@@ -5,39 +5,17 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from pw_foundation.exceptions import PreconditionError
+from pw_foundation.exceptions import InvalidInputError, PreconditionError
 from typer.testing import CliRunner
 
 from pagespeak.cli import app
 from pagespeak.services._deliver import deliver, is_delivered, strip_for_delivery
 
-_MASTER = "# Exam\n\n## Question 001\n\nq1\n"
-
-
-@pytest.fixture(autouse=True)
-def _outside_the_corpus(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verify's source-PDF fallback is `conversions/in` under the working folder."""
-    monkeypatch.chdir(tmp_path)
-
-
-def _make_doc(doc_dir: Path, stem: str) -> None:
-    """A converted document dir: master .md + stage checkpoints + run record
-    + images/ + sections/ + vision cache."""
-    doc_dir.mkdir(parents=True, exist_ok=True)
-    (doc_dir / f"{stem}.md").write_text(_MASTER, encoding="utf-8")
-    for stage in ("raw", "cleaned", "normalized", "repaired", "visioned"):
-        (doc_dir / f"{stem}.{stage}.md").write_text(f"{stage}\n", encoding="utf-8")
-    (doc_dir / ".pagespeak-run.json").write_text("{}\n", encoding="utf-8")
-    (doc_dir / "manifest.json").write_text("{}\n", encoding="utf-8")
-    (doc_dir / "images").mkdir()
-    (doc_dir / "images" / "fig.png").write_bytes(b"\x89PNG\r\n")
-    (doc_dir / "sections").mkdir()
-    (doc_dir / "sections" / "Question 001.md").write_text(
-        "## Question 001\n\nq1\n", encoding="utf-8"
-    )
-    (doc_dir / "sections" / "INDEX.md").write_text("idx\n", encoding="utf-8")
-    (doc_dir / ".vision-cache").mkdir()
-    (doc_dir / ".vision-cache" / "abc.json").write_text("{}\n", encoding="utf-8")
+from .fixtures.delivered_docs import (
+    _MASTER,
+    _make_doc,
+    _outside_the_corpus,  # noqa: F401  autouse, applies once imported
+)
 
 
 def test_strip_keeps_deliverables_drops_working_files(tmp_path: Path) -> None:
@@ -98,57 +76,6 @@ def test_strip_mirrors_export_fanout(tmp_path: Path) -> None:
     assert result.documents == 2
 
 
-def test_strip_replaces_stale_delivery(tmp_path: Path) -> None:
-    src = tmp_path / "out" / "Exam 1"
-    _make_doc(src, "Exam 1")
-    dest = tmp_path / "delivery" / "Exam 1"
-    # pre-existing stale delivery (a question that no longer exists upstream)
-    (dest / "sections").mkdir(parents=True)
-    (dest / "sections" / "Question 099.md").write_text("stale\n", encoding="utf-8")
-    (dest / "old.md").write_text("stale\n", encoding="utf-8")
-
-    strip_for_delivery(src, dest)
-
-    assert not (dest / "sections" / "Question 099.md").exists()
-    assert not (dest / "old.md").exists()
-    assert (dest / "sections" / "Question 001.md").exists()
-
-
-def test_strip_refills_an_existing_destination_in_place(tmp_path: Path) -> None:
-    src = tmp_path / "out" / "Exam 1"
-    _make_doc(src, "Exam 1")
-    dest = tmp_path / "delivery" / "Exam 1"
-    dest.mkdir(parents=True)
-    (dest / ".DS_Store").write_bytes(b"x")
-    inode = dest.stat().st_ino
-
-    strip_for_delivery(src, dest)
-
-    assert dest.stat().st_ino == inode
-    assert not (dest / ".DS_Store").exists()
-    assert (dest / "Exam 1.md").read_text(encoding="utf-8") == _MASTER
-
-
-def test_strip_delivers_through_a_symlinked_destination(tmp_path: Path) -> None:
-    src = tmp_path / "out" / "Exam 1"
-    _make_doc(src, "Exam 1")
-    home = tmp_path / "collection" / "manuals" / "Exam 1"
-    (home / "sections").mkdir(parents=True)
-    (home / "sections" / "Question 099.md").write_text("stale\n", encoding="utf-8")
-    dest = tmp_path / "delivery" / "Exam 1"
-    dest.parent.mkdir()
-    dest.symlink_to(home)
-
-    result = strip_for_delivery(src, dest)
-
-    assert dest.is_symlink() and dest.resolve() == home.resolve()
-    assert (home / "Exam 1.md").read_text(encoding="utf-8") == _MASTER
-    assert (home / "images" / "fig.png").exists()
-    assert (home / "sections" / "Question 001.md").exists()
-    assert not (home / "sections" / "Question 099.md").exists()
-    assert result.files == 4
-
-
 def test_strip_refuses_a_broken_symlink_destination(tmp_path: Path) -> None:
     src = tmp_path / "out" / "Exam 1"
     _make_doc(src, "Exam 1")
@@ -176,53 +103,12 @@ def test_strip_refuses_a_file_destination(tmp_path: Path) -> None:
     assert dest.read_text(encoding="utf-8") == "not a folder\n"
 
 
-def test_strip_refuses_a_symlink_destination_that_resolves_to_the_source(tmp_path: Path) -> None:
-    src = tmp_path / "out" / "Exam 1"
-    _make_doc(src, "Exam 1")
-    dest = tmp_path / "delivery" / "Exam 1"
-    dest.parent.mkdir()
-    dest.symlink_to(src)
-
-    with pytest.raises(ValueError, match="outside the source tree"):
-        strip_for_delivery(src, dest)
-
-    assert (src / "Exam 1.raw.md").exists()
-    assert (src / ".vision-cache" / "abc.json").exists()
-
-
 def test_strip_does_not_modify_source(tmp_path: Path) -> None:
     src = tmp_path / "out" / "Exam 1"
     _make_doc(src, "Exam 1")
     strip_for_delivery(src, tmp_path / "delivery" / "Exam 1")
     assert (src / "Exam 1.raw.md").exists()
     assert (src / ".vision-cache" / "abc.json").exists()
-
-
-def test_strip_refuses_destination_containing_source(tmp_path: Path) -> None:
-    """An ancestor dest would rmtree the source tree — and everything beside it."""
-    src = tmp_path / "conversions" / "out"
-    _make_doc(src / "Exam 1", "Exam 1")
-    staged = tmp_path / "conversions" / "in" / "source.pdf"
-    staged.parent.mkdir(parents=True)
-    staged.write_bytes(b"%PDF-1.4")
-
-    with pytest.raises(ValueError, match="outside the source tree"):
-        strip_for_delivery(src, tmp_path / "conversions")
-
-    assert staged.exists()
-    assert (src / "Exam 1" / "Exam 1.md").exists()
-    assert (src / "Exam 1" / ".vision-cache" / "abc.json").exists()
-
-
-def test_strip_refuses_destination_inside_source(tmp_path: Path) -> None:
-    """A dest nested in the source would delete part of it and re-copy itself."""
-    src = tmp_path / "out"
-    _make_doc(src / "Exam 1", "Exam 1")
-
-    with pytest.raises(ValueError, match="outside the source tree"):
-        strip_for_delivery(src, src / "delivery")
-
-    assert (src / "Exam 1" / "Exam 1.md").exists()
 
 
 def test_deliver_cmd_infers_delivery_dir(tmp_path: Path) -> None:
@@ -343,3 +229,101 @@ def test_deliver_cmd_refuses_a_failing_document(tmp_path: Path) -> None:
     assert "delivery refused" in result.output
     assert ".pagespeak-verdict.md" in result.output
     assert not (tmp_path / "conversions" / "delivery" / "Exam 1").exists()
+
+
+def _source(tmp_path: Path) -> Path:
+    src = tmp_path / "out" / "doc"
+    (src / "sections").mkdir(parents=True)
+    (src / "images").mkdir()
+    (src / "doc.md").write_text("# Doc\n", encoding="utf-8")
+    return src
+
+
+@pytest.mark.parametrize(
+    ("link", "target"),
+    [
+        ("sections/loop", "document"),
+        ("sections/loop", "sections"),
+        ("up", "parent"),
+        ("sections/loop", "disk root"),
+    ],
+)
+def test_strip_refuses_a_folder_link_that_leads_back_into_the_source(
+    tmp_path: Path, link: str, target: str
+) -> None:
+    src = _source(tmp_path)
+    places = {
+        "document": src,
+        "sections": src / "sections",
+        "parent": src.parent,
+        "disk root": Path("/"),
+    }
+    (src / link).symlink_to(places[target], target_is_directory=True)
+    message = (
+        "leads back to a folder holding it" if target in ("parent", "disk root") else "leads back"
+    )
+
+    with pytest.raises(InvalidInputError, match=message):
+        strip_for_delivery(src, tmp_path / "delivery" / "doc")
+
+    assert not (tmp_path / "delivery").exists()
+
+
+def test_two_links_back_into_the_source_are_refused_at_once(tmp_path: Path) -> None:
+    src = _source(tmp_path)
+    for name in ("a", "b"):
+        (src / name).symlink_to(src, target_is_directory=True)
+
+    with pytest.raises(InvalidInputError, match="leads back"):
+        strip_for_delivery(src, tmp_path / "delivery" / "doc")
+
+
+def test_strip_refuses_a_loop_that_runs_through_a_folder_outside_the_source(tmp_path: Path) -> None:
+    src = _source(tmp_path)
+    shelf = tmp_path / "shelf"
+    shelf.mkdir()
+    (shelf / "back").symlink_to(src / "images", target_is_directory=True)
+    (src / "images" / "shelf").symlink_to(shelf, target_is_directory=True)
+
+    with pytest.raises(InvalidInputError, match="leads back"):
+        strip_for_delivery(src, tmp_path / "delivery" / "doc")
+
+
+def test_a_link_to_another_folder_of_the_source_is_still_delivered(tmp_path: Path) -> None:
+    src = _source(tmp_path)
+    (src / "images" / "a.png").write_bytes(b"png")
+    (src / "sections" / "pictures").symlink_to(src / "images", target_is_directory=True)
+    dest = tmp_path / "delivery" / "doc"
+
+    strip_for_delivery(src, dest)
+
+    assert (dest / "sections" / "pictures" / "a.png").read_bytes() == b"png"
+    assert (dest / "images" / "a.png").read_bytes() == b"png"
+
+
+def test_a_loop_delivery_never_reads_is_not_refused(tmp_path: Path) -> None:
+    src = _source(tmp_path)
+    (src / "chunks").mkdir()
+    (src / "chunks" / "loop").symlink_to(src, target_is_directory=True)
+
+    assert strip_for_delivery(src, tmp_path / "delivery" / "doc").documents == 1
+
+
+def test_a_loop_reached_only_through_a_folder_walked_earlier_is_refused(tmp_path: Path) -> None:
+    fan = tmp_path / "out" / "fan"
+    (fan / "a" / "chunks").mkdir(parents=True)
+    (fan / "a" / "chunks" / "loop").symlink_to(fan / "a", target_is_directory=True)
+    (fan / "z" / "images").mkdir(parents=True)
+    (fan / "z" / "z.md").write_text("# Z\n", encoding="utf-8")
+    (fan / "z" / "images" / "x").symlink_to(fan / "a", target_is_directory=True)
+
+    with pytest.raises(InvalidInputError, match="leads back into itself"):
+        strip_for_delivery(fan, tmp_path / "delivery" / "fan")
+
+
+def test_a_loop_inside_a_dot_folder_delivery_never_copies_is_not_refused(tmp_path: Path) -> None:
+    src = _source(tmp_path)
+    (src / "images" / ".hid").mkdir()
+    (src / "images" / ".hid" / "loop").symlink_to(src, target_is_directory=True)
+
+    assert strip_for_delivery(src, tmp_path / "delivery" / "doc").documents == 1

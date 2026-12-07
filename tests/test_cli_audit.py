@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from pagespeak.cli import app
@@ -82,6 +83,58 @@ def test_audit_text_coverage_with_an_explicit_source(tmp_path: Path, monkeypatch
     assert "text coverage: 1 doc(s) checked" in result.output
 
 
+def test_text_coverage_skips_a_document_that_did_not_come_from_a_pdf(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import json
+
+    import pagespeak.services._audit as audit_mod
+
+    doc = tmp_path / "widget-user-guide"
+    _write(doc / "widget-user-guide.raw.md", "# Doc\n\nbody\n")
+    _write(doc / "widget-user-guide.md", "# Doc\n\nbody\n")
+    record = {"source_identity": {"file": "widget-user-guide.html", "sha256": "0" * 64}}
+    _write(doc / ".pagespeak-run.json", json.dumps(record))
+    _write(tmp_path / "in" / "Acme Device User Guide.pdf", "%PDF-1.4\n")
+    called: list[Path] = []
+    monkeypatch.setattr(audit_mod, "check_text_coverage", lambda md, src: called.append(src) or [])
+
+    result = runner.invoke(
+        app, ["audit", str(doc), "--text-coverage", "--in-dir", str(tmp_path / "in")]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert called == []
+    assert "0 doc(s) checked against their source PDF; no source PDF: widget-user-guide" in (
+        result.output
+    )
+
+
+def test_text_coverage_checks_the_pdf_the_record_names(tmp_path: Path, monkeypatch) -> None:
+    import hashlib
+    import json
+
+    import pagespeak.services._audit as audit_mod
+
+    doc = tmp_path / "widget-user-guide"
+    _write(doc / "widget-user-guide.raw.md", "# Doc\n\nbody\n")
+    _write(doc / "widget-user-guide.md", "# Doc\n\nbody\n")
+    pdf = _write(tmp_path / "in" / "Acme Manual 3.pdf", "%PDF-1.4\n")
+    sha = hashlib.sha256(pdf.read_bytes()).hexdigest()
+    record = {"source_identity": {"file": "Acme Manual 3.pdf", "sha256": sha}}
+    _write(doc / ".pagespeak-run.json", json.dumps(record))
+    called: list[Path] = []
+    monkeypatch.setattr(audit_mod, "check_text_coverage", lambda md, src: called.append(src) or [])
+
+    result = runner.invoke(
+        app, ["audit", str(doc), "--text-coverage", "--in-dir", str(tmp_path / "in")]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert called == [pdf]
+    assert "text coverage: 1 doc(s) checked" in result.output
+
+
 def test_audit_source_without_text_coverage_is_refused(tmp_path: Path) -> None:
     doc = tmp_path / "doc"
     _write(doc / "doc.md", "body\n")
@@ -135,3 +188,30 @@ def test_audit_source_refuses_a_folder_of_documents(tmp_path: Path) -> None:
     )
     assert result.exit_code == 2
     assert "document folder" in _plain(result.output)
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        pytest.param(b'{"input": "caf\xe9.pdf"}', id="not-utf8"),
+        pytest.param(b'{"input": "doc.pdf", "n": ' + b"1" * 5000 + b"}", id="huge-integer"),
+        pytest.param(b"[" * 100_000 + b"]" * 100_000, id="deep-nesting"),
+    ],
+)
+def test_audit_text_coverage_reads_an_unreadable_record_as_no_record(
+    tmp_path: Path, record: bytes
+) -> None:
+    """One unreadable run record must not stop the audit of every other document."""
+    out = tmp_path / "out"
+    for name in ("bad", "good"):
+        _write(out / name / f"{name}.md", "perfectly fine prose\n")
+        _write(out / name / f"{name}.raw.md", "perfectly fine prose\n")
+    (out / "bad" / ".pagespeak-run.json").write_bytes(record)
+    (tmp_path / "in").mkdir()
+
+    result = runner.invoke(
+        app, ["audit", str(out), "--text-coverage", "--in-dir", str(tmp_path / "in")]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "no source PDF: bad, good" in result.output

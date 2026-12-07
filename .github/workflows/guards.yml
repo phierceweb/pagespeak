@@ -1,5 +1,9 @@
 name: guards
-on: [push, pull_request]
+# Branches only: a release tag's checks run in publish.yml's gates job.
+on:
+  push:
+    branches: ["**"]
+  pull_request:
 jobs:
   structure:
     runs-on: ubuntu-latest

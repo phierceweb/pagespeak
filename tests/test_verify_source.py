@@ -9,7 +9,11 @@ from pathlib import Path
 import pytest
 from pw_core.pipeline.run_record import file_sha256
 
-from pagespeak.services._source_map import read_source_map, write_source_map
+from pagespeak.services._source_map import (
+    SOURCE_MAP_FILENAME,
+    read_source_map,
+    write_source_map,
+)
 from pagespeak.services._verify_doc import VerifyDoc
 from pagespeak.services._verify_source import locate_pdf, source_checks
 from tests.fixtures.pdf_pages import Page, body_lines, make_pdf
@@ -86,6 +90,22 @@ def test_a_docx_source_has_no_pdf(tmp_path: Path) -> None:
     assert found is None and ".docx" in reason
 
 
+def test_a_guessed_pdf_is_not_used_without_a_fingerprint(tmp_path: Path) -> None:
+    _pdf(tmp_path / "in" / "Book of Lamps.pdf")
+    doc = _doc(tmp_path / "out" / "lamps-exam", "# A\n")
+    record = {"resolved_flags": {}, "input": "book.raw.md"}
+    (doc.root / ".pagespeak-run.json").write_text(json.dumps(record), encoding="utf-8")
+    found, reason = locate_pdf(doc, None, tmp_path / "in")
+    assert found is None and "no SHA-256 on record" in reason
+
+
+def test_a_markdown_source_is_not_blamed_on_an_unrelated_pdf(tmp_path: Path) -> None:
+    _pdf(tmp_path / "in" / "Book of Lamps.pdf")
+    doc = _doc(tmp_path / "out" / "notes", "# A\n", {"file": "book.md", "sha256": "0" * 64})
+    found, reason = locate_pdf(doc, None, tmp_path / "in")
+    assert found is None and ".md" in reason and "Lamps" not in reason
+
+
 def test_the_source_map_names_the_pdf(tmp_path: Path) -> None:
     pdf = _pdf(tmp_path / "elsewhere" / "book.pdf")
     doc = _doc(tmp_path / "out" / "book", "# A\n")
@@ -125,6 +145,80 @@ def test_a_map_pdf_that_moved_is_found_under_the_input_folder(tmp_path: Path) ->
     moved.parent.mkdir(parents=True)
     pdf.rename(moved)
     assert locate_pdf(doc, read_source_map(doc.root), tmp_path / "in") == (moved, "")
+
+
+def _map_without_sha256(doc: VerifyDoc, pdf: Path) -> None:
+    write_source_map(doc.root, pdf=pdf, pages=[(1, 2)], body=None, pictures=[])
+    smap = json.loads((doc.root / SOURCE_MAP_FILENAME).read_text(encoding="utf-8"))
+    del smap["source"]["sha256"]
+    (doc.root / SOURCE_MAP_FILENAME).write_text(json.dumps(smap), encoding="utf-8")
+
+
+def test_a_map_without_a_sha256_has_its_pdf_used_with_no_bytes_check(tmp_path: Path) -> None:
+    pdf = _pdf(tmp_path / "elsewhere" / "book.pdf")
+    doc = _doc(tmp_path / "out" / "book", "# A\n")
+    _map_without_sha256(doc, pdf)
+    make_pdf(pdf, [Page(lines=body_lines(["A later edition."]))])
+    assert locate_pdf(doc, read_source_map(doc.root), tmp_path / "in") == (pdf.resolve(), "")
+
+
+@pytest.mark.parametrize("map_sha256", [True, False])
+def test_a_same_named_pdf_with_other_bytes_counts_only_without_a_sha256(
+    tmp_path: Path, map_sha256: bool
+) -> None:
+    pdf = _pdf(tmp_path / "elsewhere" / "book.pdf")
+    doc = _doc(tmp_path / "out" / "book", "# A\n")
+    if map_sha256:
+        write_source_map(doc.root, pdf=pdf, pages=[(1, 2)], body=None, pictures=[])
+    else:
+        _map_without_sha256(doc, pdf)
+    pdf.unlink()
+    (tmp_path / "in").mkdir()
+    other = make_pdf(tmp_path / "in" / "book.pdf", [Page(lines=body_lines(["Another book."]))])
+    found, _ = locate_pdf(doc, read_source_map(doc.root), tmp_path / "in")
+    assert found == (None if map_sha256 else other)
+
+
+def test_in_dir_on_the_folder_holding_the_pdf_looks_there_by_the_same_rules(tmp_path: Path) -> None:
+    doc = _doc(tmp_path / "out" / "book", "# A\n")
+    shelf = tmp_path / "shelf" / "sub"
+    pdf = _pdf(shelf / "book.pdf")
+    assert locate_pdf(doc, None, shelf)[0] == pdf
+    assert locate_pdf(doc, None, shelf.parent)[0] is None
+    pdf.rename(shelf / "book guide.pdf")
+    assert locate_pdf(doc, None, shelf)[0] is None
+
+
+_SOURCE_PARAGRAPH = (
+    "The documents are found the way `deliver` finds them — a folder holding a master `.md`, or a"
+    " folder of such folders — so verify checks exactly what deliver would hand off. A folder "
+    "holding two master `.md` files (a backup copy beside the master counts) is refused: one "
+    "folder gets one verdict. Every path is checked before any verdict is written. The source PDF"
+    " is the one the source map names while that file is there and its bytes match the map's "
+    "`sha256`; a map that holds no `sha256` has its file used while it is there, with no bytes "
+    "check. Otherwise the PDF is looked up under `--in-dir` by the rules in "
+    "[repair-tables.md](repair-tables.md#finding-the-source-pdf), with the file name and `sha256`"
+    " of the source map when there is one (a run record's SHA-256 is then not read) and of the "
+    "run record when there is none. `--in-dir` defaults to the `in` folder beside the document's "
+    "`out` folder (`conversions/in` for `conversions/out/<doc>`, wherever verify is run from), "
+    "else `conversions/in`."
+)
+
+
+def test_with_a_map_a_run_record_s_sha256_is_not_read(tmp_path: Path) -> None:
+    pdf = _pdf(tmp_path / "elsewhere" / "book.pdf")
+    doc = _doc(tmp_path / "out" / "book", "# A\n", {"file": "book.pdf", "sha256": file_sha256(pdf)})
+    _map_without_sha256(doc, pdf)
+    pdf.unlink()
+    (tmp_path / "in").mkdir()
+    other = make_pdf(tmp_path / "in" / "book.pdf", [Page(lines=body_lines(["Another book."]))])
+    assert locate_pdf(doc, read_source_map(doc.root), tmp_path / "in") == (other, "")
+    assert locate_pdf(doc, None, tmp_path / "in")[0] is None
+
+
+def test_the_docs_state_which_pdf_verify_reads() -> None:
+    doc = Path(__file__).resolve().parents[1] / "docs" / "verify.md"
+    assert _SOURCE_PARAGRAPH in doc.read_text(encoding="utf-8").splitlines()
 
 
 def test_source_checks_compare_titles_and_outline(tmp_path: Path) -> None:

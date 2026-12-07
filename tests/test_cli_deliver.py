@@ -11,7 +11,7 @@ from typer.testing import CliRunner
 from pagespeak.cli import app
 
 _MASTER = "# Exam\n\n## Question 001\n\nq1\n"
-# Verify runs before the destination is checked, and writes these beside the master.
+# Verify writes these beside the master.
 _VERDICT_FILES = frozenset({".pagespeak-verdict.md", ".pagespeak-verdict.json"})
 
 
@@ -158,6 +158,32 @@ def test_deliver_cmd_refuses_a_destination_link_that_loops(tmp_path: Path) -> No
     assert result.exit_code == 1
     assert len(_lines(result)) == 1 and "broken symlink" in result.output
     assert _tree(tmp_path) == before
+
+
+def test_a_path_refusal_runs_before_verify_and_writes_no_verdict(tmp_path: Path) -> None:
+    src = tmp_path / "out" / "Exam 1"
+    _make_doc(src)
+    dest = tmp_path / "delivery" / "Exam 1"
+    _make_doc(dest)
+    (src / "sections" / "away").symlink_to(dest, target_is_directory=True)
+    before = _tree(dest)
+
+    result = _deliver(str(src), "-o", str(dest))
+
+    assert result.exit_code == 1 and "leads to" in result.output
+    assert list(tmp_path.rglob(".pagespeak-verdict*")) == []
+    assert _tree(dest) == before
+
+
+def test_a_path_refusal_wins_over_a_failing_document(tmp_path: Path) -> None:
+    src = tmp_path / "out" / "Exam 1"
+    _make_doc(src)
+    (src / "Exam 1.md").write_text(_MASTER + "\n![fig](images/missing.png)\n", encoding="utf-8")
+
+    result = _deliver(str(src), "-o", str(src / "delivery"))
+
+    assert result.exit_code == 1 and "overlaps" in result.output
+    assert list(tmp_path.rglob(".pagespeak-verdict*")) == []
 
 
 def test_usage_states_what_the_refusals_above_do() -> None:

@@ -7,7 +7,7 @@ from pathlib import Path
 import typer
 
 from ..services._audit import audit_paths, is_document_dir, render_report
-from ..services._staging import find_source_pdf
+from ..services._source_pdf import locate_source_pdf, recorded_source_of
 
 
 def _stem(md: Path) -> str:
@@ -66,7 +66,7 @@ def register(app: typer.Typer) -> None:
         in_dir: Path = typer.Option(
             Path("conversions/in"),
             "--in-dir",
-            help="With --text-coverage and no --source: where to auto-locate source PDFs.",
+            help="With --text-coverage and no --source: where to look for source PDFs.",
         ),
     ) -> None:
         _check_source(source, paths, text_coverage=text_coverage)
@@ -74,7 +74,10 @@ def register(app: typer.Typer) -> None:
         if text_coverage:
 
             def source_for(md: Path) -> Path | None:
-                return source if source is not None else find_source_pdf(_stem(md), in_dir)
+                if source is not None:
+                    return source
+                name, sha = recorded_source_of(md.parent)
+                return locate_source_pdf(_stem(md), in_dir, name=name, sha256=sha).path
 
         try:
             report = audit_paths(paths, source_for=source_for)

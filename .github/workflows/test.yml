@@ -1,5 +1,9 @@
 name: test
-on: [push, pull_request]
+# Branches only: a release tag's checks run in publish.yml's gates job.
+on:
+  push:
+    branches: ["**"]
+  pull_request:
 jobs:
   # The full suite minus the marker (pdf) / docling backend modules, which
   # need torch+surya (gigabytes) — too heavy to install on every run.

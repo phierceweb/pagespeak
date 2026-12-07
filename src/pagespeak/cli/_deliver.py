@@ -36,8 +36,8 @@ def register(app: typer.Typer) -> None:
             "existing destination folder, or a symlink to one, is emptied and "
             "refilled to match the source. Defaults to mirroring "
             "conversions/out/<name> → conversions/delivery/<name>. Refuses while "
-            "any document fails `pagespeak verify` (it runs verify first, or "
-            "reuses the last verdict of an unchanged document)."
+            "any document fails `pagespeak verify` (it runs verify once the paths "
+            "pass their checks, or reuses the last verdict of an unchanged document)."
         ),
     )
     def deliver_cmd(

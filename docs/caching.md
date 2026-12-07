@@ -75,7 +75,7 @@ A missing or unreadable record inherits nothing (a warning is logged); a recorde
 pagespeak invalidate ./out cleanup
 ```
 
-Same invalidation logic, no re-run. Useful for:
+Same invalidation logic, no re-run. It takes the document's name from the folder's `<stem>.raw.md`, else from the input `.pagespeak-run.json` names; pass `--source-stem <stem>` for a folder with neither, or with more than one `<stem>.raw.md`. Useful for:
 
 - Staging a fresh re-test before running multiple `convert` invocations.
 - Scripted batch operations (invalidate across a fleet of output dirs, then trigger CI).

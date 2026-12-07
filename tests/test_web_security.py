@@ -142,7 +142,7 @@ def test_inline_html_responses_escape_their_text(monkeypatch, tmp_path) -> None:
     def boom(*_a, **_k):
         raise ValueError("<img src=x onerror=alert(1)>")
 
-    monkeypatch.setattr(deliver_mod, "strip_for_delivery", boom)
+    monkeypatch.setattr(deliver_mod, "deliver", boom)
     r = client.post("/api/deliver/doc")
     assert "&lt;img src=x onerror=alert(1)&gt;" in r.text
     assert "<img src=x" not in r.text

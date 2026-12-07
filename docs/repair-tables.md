@@ -32,7 +32,17 @@ It also repairs **split tables** — where Marker breaks one multi-line cell acr
 ## Prerequisites
 
 - Docling installed: `pip install pagespeak[pdf-docling]`.
-- The source PDF available. `repair-tables` auto-locates it under `conversions/in/` (exact `<stem>.pdf` first, else the closest filename-token match), or it can be passed explicitly with `--source`.
+- The source PDF available. Pass it with `--source`, or `repair-tables` finds it under `conversions/in/` from the document's run record ([Finding the source PDF](#finding-the-source-pdf)). When the record confirms no PDF (the document came from another format, or the file there has other bytes), it changes nothing and exits 1, saying why.
+
+## Finding the source PDF
+
+Without `--source`, `repair-tables` looks for the source PDF in `conversions/in/` and `audit --text-coverage` in its `--in-dir`; `verify` looks in its `--in-dir` when it does not use the PDF its source map names ([verify.md](verify.md)). Each goes by the source file name and SHA-256 recorded for the document: in its run record, or for `verify` with a source map, in the map. In a run record, they are the `file` and `sha256` strings of its `source_identity` when that holds a `file` string; when that `sha256` is missing or not a string, no SHA-256 is on record, whatever else the record holds. When the `source_identity` holds no `file` string, or there is none, the name is that of the record's `input`, and the SHA-256 on record is its `input_sha256` unless the `input` name ends in `.raw.md`, in lowercase: that checkpoint's `input_sha256` is its own and is not on record. A `sha256` in a `source_identity` that holds no `file` string is not read. `<stem>` is the document's name. The lookup promises this:
+
+- It never uses a PDF whose bytes differ from the SHA-256 on record. Any other SHA-256 a record holds is not checked against the PDF.
+- It uses no PDF when the recorded name is that of another format: a name that ends neither in `.pdf`, in any letter case, nor in `.raw.md`, in lowercase. An empty name counts as another format.
+- For any other document with a SHA-256 on record, it uses only a PDF with those bytes. When the recorded name ends in `.pdf`, it looks for a file of that name, leaving out any folders recorded with it; when it finds no file of that name, or the recorded name is a `.raw.md` checkpoint, or no name is recorded, it picks a PDF by the words of the document's name. A file whose name is exactly the recorded name, its folders left out, with those bytes, in the input folder or a folder below it not reached through a link, is always found.
+- For any other document with no SHA-256 on record, it checks no bytes. When the recorded name ends in `.pdf`, it looks for a file of that name, leaving out any folders recorded with it, and uses one it finds; which one, when several share the name, is not promised. A file whose name is exactly the recorded name, its folders left out, in the input folder or a folder below it not reached through a link, is always found. When it finds no file of that name, or the recorded name is a `.raw.md` checkpoint, or no name is recorded, it uses only a file named `<stem>.pdf`, letter case included, directly in the input folder (a link to a file counts), and no PDF when there is none.
+- When it uses no PDF, `verify` gives the reason in the check rows marked `did not run`, `repair-tables` gives it and exits 1, and `audit --text-coverage` names the document under `no source PDF`. `repair-tables`, and `audit --text-coverage` given one document's folder, take `--source <pdf>`. `verify` has no `--source`: `verify --in-dir <the folder holding the PDF>` looks there by these same rules.
 
 ## Running it
 
@@ -47,10 +57,10 @@ It is off by default (it never runs Docling unless asked) and a no-op — with a
 **After conversion, standalone** — fix an already-converted output dir, then propagate the change (see below):
 
 ```bash
-# Auto-locate the source PDF under conversions/in/
+# Find the source PDF under conversions/in/ from the run record
 pagespeak repair-tables conversions/out/<doc>
 
-# Point at the source PDF explicitly (cryptic original filename, custom layout)
+# Point at the source PDF explicitly (the record finds none, or it is elsewhere)
 pagespeak repair-tables conversions/out/<doc> --source path/to/original.pdf
 
 # Report what would change, write nothing

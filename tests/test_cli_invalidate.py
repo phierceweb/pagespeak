@@ -1,13 +1,25 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from pagespeak.cli import app
+from pagespeak.services._rerun import RERUN_STAGES, RerunStage, files_to_invalidate
 
 runner = CliRunner()
+
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+_BORDER_RE = re.compile(r"[│╭╮╰╯─┃┏┓┗┛━]")
+
+
+def _plain(output: str) -> str:
+    """The error text without rich's colour codes, borders and line wraps (CI forces colour).
+    A code is dropped, not spaced: rich colours `--source-stem` in three pieces."""
+    return re.sub(r"\s+", " ", _BORDER_RE.sub(" ", _ANSI_RE.sub("", output)))
 
 
 def _populate_with_run_record(out: Path, stem: str = "doc") -> None:
@@ -43,14 +55,123 @@ def test_invalidate_unknown_stage_errors(tmp_path: Path) -> None:
     assert "must be one of" in result.output or "must be one of" in str(result.exception)
 
 
-def test_invalidate_no_run_record_with_no_stem_errors(tmp_path: Path) -> None:
-    out = tmp_path / "out"
-    out.mkdir()
-    (out / "doc.raw.md").write_text("raw")
+def _rerun_folder(out: Path, stem: str = "doc", recorded: str | None = None) -> None:
+    """An output folder whose run record names its checkpoint, as a re-run writes it."""
+    out.mkdir(parents=True)
+    for step in ("raw", "cleaned", "normalized", "repaired", "structured", "visioned"):
+        (out / f"{stem}.{step}.md").write_text(step, encoding="utf-8")
+    for folder in ("images", "sections", ".vision-cache"):
+        (out / folder).mkdir()
+        (out / folder / "keep.txt").write_text("x", encoding="utf-8")
+    (out / ".pagespeak-hierarchy.json").write_text("{}", encoding="utf-8")
+    record = {"input": recorded or f"{stem}.raw.md"}
+    (out / ".pagespeak-run.json").write_text(json.dumps(record), encoding="utf-8")
 
-    result = runner.invoke(app, ["invalidate", str(out), "ingest"])
+
+@pytest.mark.parametrize("stage", RERUN_STAGES)
+def test_invalidate_on_a_rerun_record_deletes_what_the_stage_owns(
+    tmp_path: Path, stage: RerunStage
+) -> None:
+    out = tmp_path / "out"
+    _rerun_folder(out)
+    owned = [p for p in files_to_invalidate(out, stage, "doc") if p.exists()]
+
+    result = runner.invoke(app, ["invalidate", str(out), stage])
+
+    assert result.exit_code == 0, result.output
+    assert owned and not any(p.exists() for p in owned)
+    assert stage == "vision" or (out / ".vision-cache" / "keep.txt").exists()
+
+
+def test_invalidate_prefers_the_checkpoint_to_a_recorded_source_elsewhere(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    _rerun_folder(out, recorded="/library/Harbour Light (2nd ed).pdf")
+
+    result = runner.invoke(app, ["invalidate", str(out), "cleanup"])
+
+    assert result.exit_code == 0, result.output
+    assert not (out / "doc.cleaned.md").exists() and (out / "doc.raw.md").exists()
+
+
+def test_invalidate_without_a_run_record_takes_the_name_from_the_checkpoint(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    _rerun_folder(out)
+    (out / ".pagespeak-run.json").unlink()
+
+    result = runner.invoke(app, ["invalidate", str(out), "cleanup"])
+
+    assert result.exit_code == 0, result.output
+    assert not (out / "doc.cleaned.md").exists() and (out / "doc.raw.md").exists()
+    assert not (out / "sections").exists() and (out / "images" / "keep.txt").exists()
+
+
+def test_invalidate_refuses_a_folder_with_two_raw_checkpoints(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    _rerun_folder(out)
+    (out / "other.raw.md").write_text("raw", encoding="utf-8")
+
+    result = runner.invoke(app, ["invalidate", str(out), "cleanup"])
 
     assert result.exit_code != 0
+    assert "other.raw.md" in _plain(result.output) and "--source-stem" in _plain(result.output)
+    assert (out / "doc.cleaned.md").exists() and (out / "sections").exists()
+
+
+def test_invalidate_with_no_raw_checkpoint_reads_a_checkpoint_name_in_the_record(
+    tmp_path: Path,
+) -> None:
+    out = tmp_path / "out"
+    _rerun_folder(out)
+    (out / "doc.raw.md").unlink()
+
+    result = runner.invoke(app, ["invalidate", str(out), "cleanup"])
+
+    assert result.exit_code == 0, result.output
+    assert not (out / "doc.cleaned.md").exists()
+
+
+def test_invalidate_with_no_raw_checkpoint_and_no_record_errors(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "doc.cleaned.md").write_text("cleaned", encoding="utf-8")
+
+    result = runner.invoke(app, ["invalidate", str(out), "cleanup"])
+
+    assert result.exit_code != 0 and "--source-stem" in _plain(result.output)
+    assert (out / "doc.cleaned.md").exists()
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        pytest.param(b'{"input": "caf\xe9.pdf"}', id="not-utf8"),
+        pytest.param(b'{"input": "doc.pdf", "n": ' + b"1" * 5000 + b"}", id="huge-integer"),
+    ],
+)
+def test_invalidate_with_a_record_that_cannot_be_read_names_source_stem(
+    tmp_path: Path, record: bytes
+) -> None:
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "doc.cleaned.md").write_text("cleaned", encoding="utf-8")
+    (out / ".pagespeak-run.json").write_bytes(record)
+
+    result = runner.invoke(app, ["invalidate", str(out), "cleanup"])
+
+    assert result.exit_code == 2 and "--source-stem" in _plain(result.output)
+    assert (out / "doc.cleaned.md").exists()
+
+
+def test_invalidate_refuses_a_record_whose_input_is_empty(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "doc.cleaned.md").write_text("cleaned", encoding="utf-8")
+    (out / ".pagespeak-run.json").write_text('{"input": ""}', encoding="utf-8")
+
+    result = runner.invoke(app, ["invalidate", str(out), "cleanup"])
+
+    assert result.exit_code == 2 and "--source-stem" in _plain(result.output)
+    assert (out / "doc.cleaned.md").exists()
 
 
 def test_invalidate_explicit_source_stem(tmp_path: Path) -> None:

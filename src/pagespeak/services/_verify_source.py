@@ -1,24 +1,21 @@
 """Verify checks that read the source PDF.
 
-Finds the PDF a document was converted from — the source map's while its
-SHA-256 still matches, else the file of that name and SHA-256 under the input
-folder (the run record's `source_identity` when there is no map) — reads its
-text layer once, and runs the checks that
-compare against it: printed titles and the outline always; line coverage,
+Finds the PDF a document was converted from — the source map's while it is
+there and matches the map's SHA-256 (any bytes when the map holds none), else
+the one `locate_source_pdf` finds under the input folder from the map's or run
+record's file name and SHA-256 — reads its text layer once, and runs the checks
+that compare against it: printed titles and the outline always; line coverage,
 line joins and picture coverage when the build wrote a source map. A check
 that cannot run says why.
 """
 
 from __future__ import annotations
 
-import glob
 from pathlib import Path
-
-from pw_core.pipeline.run_record import file_sha256
 
 from ._pdf_lines import PdfPage, page_count, read_outline, read_pages
 from ._source_map import SourceMap
-from ._staging import find_source_pdf
+from ._source_pdf import locate_source_pdf, readable_sha256, recorded_source
 from ._verify_doc import VerifyDoc
 from ._verify_finding import CheckResult
 from ._verify_lines import body_lines, check_line_coverage, check_line_joins
@@ -31,28 +28,12 @@ SOURCE_CHECKS = ("printed_titles", "outline", *MAP_CHECKS)
 _NO_MAP = "no source map: only a build that records what it read and where it cut each picture can be checked line by line"
 
 
-def _identity(doc: VerifyDoc) -> tuple[str | None, str | None]:
-    record = doc.run_record or {}
-    identity = record.get("source_identity")
-    if isinstance(identity, dict) and isinstance(identity.get("file"), str):
-        sha = identity.get("sha256")
-        return identity["file"], sha if isinstance(sha, str) else None
-    name = record.get("input")
-    return (name if isinstance(name, str) else None), None
-
-
-def _sha256(path: Path) -> str | None:
-    """The file's SHA-256, or None when it cannot be read."""
-    try:
-        return file_sha256(path)
-    except OSError:
-        return None
-
-
 def locate_pdf(doc: VerifyDoc, smap: SourceMap | None, in_dir: Path) -> tuple[Path | None, str]:
     """The source PDF, or None and the reason it was not found."""
     if smap is not None:
-        digest = _sha256(smap.pdf) if smap.pdf.is_file() and smap.sha256 is not None else None
+        digest = (
+            readable_sha256(smap.pdf) if smap.pdf.is_file() and smap.sha256 is not None else None
+        )
         if smap.pdf.is_file() and (smap.sha256 is None or digest == smap.sha256):
             return smap.pdf, ""
         if not smap.pdf.is_file():
@@ -63,31 +44,15 @@ def locate_pdf(doc: VerifyDoc, smap: SourceMap | None, in_dir: Path) -> tuple[Pa
         if found is None:
             return None, f"the PDF the source map names {state} ({smap.pdf}); {reason}"
         return found, ""
-    name, sha = _identity(doc)
-    if name is not None and not name.lower().endswith(".pdf") and not name.endswith(".md"):
-        return None, f"the source is {Path(name).suffix or name}, not a PDF"
+    name, sha = recorded_source(doc.run_record)
     return _lookup(doc, name, sha, in_dir)
 
 
 def _lookup(
     doc: VerifyDoc, name: str | None, sha: str | None, in_dir: Path
 ) -> tuple[Path | None, str]:
-    found: Path | None = None
-    if name is not None and name.lower().endswith(".pdf") and in_dir.is_dir():
-        pattern = glob.escape(Path(name).name)
-        found = next((p for p in sorted(in_dir.rglob(pattern)) if p.is_file()), None)
-    if found is None:
-        found = find_source_pdf(doc.name, in_dir)
-    if found is None:
-        return None, f"no source PDF found under {in_dir}"
-    if sha is not None and (digest := _sha256(found)) != sha:
-        if digest is None:
-            return None, f"could not read {found.name} under {in_dir}"
-        return (
-            None,
-            f"{found.name} under {in_dir} is not the file that was converted (SHA-256 differs)",
-        )
-    return found, ""
+    located = locate_source_pdf(doc.name, in_dir, name=name, sha256=sha)
+    return located.path, located.reason
 
 
 def source_checks(

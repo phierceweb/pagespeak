@@ -6,9 +6,11 @@ no real Docling / PDF.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 from typer.testing import CliRunner
 
 from pagespeak.cli import app
@@ -109,9 +111,51 @@ def test_repair_tables_missing_source_errors(tmp_path: Path) -> None:
     assert "no source PDF" in result.output
 
 
+def test_repair_tables_refuses_a_pdf_the_record_does_not_confirm(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    out = _make_outdir(tmp_path)
+    record = {"source_identity": {"file": "mydoc.html", "sha256": "0" * 64}}
+    (out / ".pagespeak-run.json").write_text(json.dumps(record), encoding="utf-8")
+    staged = tmp_path / "conversions" / "in"
+    staged.mkdir(parents=True)
+    (staged / "mydoc.pdf").write_bytes(b"%PDF-1.4\n")
+    monkeypatch.chdir(tmp_path)
+    before = (out / "mydoc.raw.md").read_bytes()
+
+    with patch("pagespeak.services._table_repair.locate_pages_in_pdf", return_value=[]):
+        result = runner.invoke(app, ["repair-tables", str(out)])
+
+    assert result.exit_code == 1
+    assert "not a PDF" in result.output and "Traceback" not in result.output
+    assert (out / "mydoc.raw.md").read_bytes() == before
+
+
 def test_repair_tables_no_raw_checkpoint_errors(tmp_path: Path) -> None:
     out = tmp_path / "empty"
     out.mkdir()
     result = runner.invoke(app, ["repair-tables", str(out)])
     assert result.exit_code == 1
     assert "no <stem>.raw.md" in result.output
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        pytest.param(b'{"input": "caf\xe9.pdf"}', id="not-utf8"),
+        pytest.param(b'{"input": "doc.pdf", "n": ' + b"1" * 5000 + b"}", id="huge-integer"),
+        pytest.param(b"[" * 100_000 + b"]" * 100_000, id="deep-nesting"),
+    ],
+)
+def test_repair_tables_reads_an_unreadable_record_as_no_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, record: bytes
+) -> None:
+    out = _make_outdir(tmp_path)
+    (out / ".pagespeak-run.json").write_bytes(record)
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(app, ["repair-tables", str(out)])
+
+    assert isinstance(result.exception, SystemExit), result.exception
+    assert result.exit_code == 1
+    assert "no source PDF for 'mydoc'" in result.output

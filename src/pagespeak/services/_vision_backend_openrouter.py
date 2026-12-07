@@ -1,11 +1,5 @@
-"""OpenRouter vision backend — `analyze(image) -> Diagram` via OpenRouter's
-chat-completions endpoint.
-
-`_vision_backends` re-imports `OpenRouterVisionBackend` for the `build_backend`
-factory + the public re-export surface, so the import path is unchanged.
-Self-contained: imports the shared media-type helper from `_vision_media`,
-never from `_vision_backends` (no import cycle).
-"""
+"""OpenRouter vision backend: `analyze(image) -> Diagram` through OpenRouter's
+chat-completions endpoint. Imports nothing from `_vision_backends`, which re-exports it."""
 
 from __future__ import annotations
 
@@ -24,28 +18,8 @@ if TYPE_CHECKING:
 
 
 class OpenRouterVisionBackend:
-    """Calls OpenRouter's chat-completions endpoint.
-
-    Useful when a consumer already standardizes on OpenRouter for unified
-    billing across providers (Anthropic, OpenAI, Google, etc.) and wants
-    pagespeak's vision pass to ride the same auth + invoicing lane.
-
-    Currently the transport layer is
-    `pw_core.clients.openrouter.OpenRouterClient`. Pagespeak retains the
-    multimodal content-block construction; pw-core owns the HTTP call.
-
-    Trade-offs:
-        - ~5-10% markup on credits vs direct Anthropic API
-        - ~100ms extra latency per call (proxy hop)
-        - No Anthropic prompt-caching exposure
-        - Extra failure point
-        - 3-5× faster than the `claude_code` subprocess backend, and
-          supports model selection (`anthropic/...`, `google/gemini-...`,
-          `meta-llama/...`)
-
-    Auth: `OPENROUTER_API_KEY` env var by default, overridable via
-    `api_key=` constructor kwarg.
-    """
+    """Calls OpenRouter's chat-completions endpoint through pw-core's `OpenRouterClient`.
+    Auth: `OPENROUTER_API_KEY`, or `api_key=`."""
 
     # A cheap fallback for when the YAML is absent or unreadable; the YAML sets the real model.
     DEFAULT_MODEL = "anthropic/claude-haiku-5.5"
@@ -58,9 +32,8 @@ class OpenRouterVisionBackend:
         base_url: str | None = None,
         client: OpenRouterClient | None = None,
     ) -> None:
-        # model resolution — explicit `model=` > YAML > class `DEFAULT_MODEL`.
-        # The class default guards the no-config edge (YAML missing the vision
-        # agent): an Anthropic-shaped fallback slug would 404 on OpenRouter.
+        # `model=` > YAML > `DEFAULT_MODEL`, an OpenRouter slug: an Anthropic-shaped
+        # one would 404 there.
         if model is not None:
             self._model = model
         else:
@@ -81,10 +54,8 @@ class OpenRouterVisionBackend:
                 )
             from pw_core.clients.openrouter import OpenRouterClient as _OpenRouterClient
 
-            # `retry=1` (pw-core — cross-client parity). pw-core
-            # retries `httpx.TimeoutException`, status 429 (rate limit),
-            # and status 5xx; does NOT retry other 4xx (caller errors
-            # that won't get better on retry — preserves API budget).
+            # pw-core retries only a request never sent (a connect
+            # failure or timeout), 429 and 5xx.
             kwargs: dict[str, Any] = {"api_key": resolved_key, "retry": 1}
             if base_url is not None:
                 kwargs["base_url"] = base_url
@@ -92,14 +63,8 @@ class OpenRouterVisionBackend:
         self._client = client
 
     def preflight_check(self) -> None:
-        """Smoke-test OpenRouter auth + connectivity via pw-core's
-        `OpenRouterClient.preflight()`. Hits the cheap
-        `GET /models` endpoint instead of burning a vision call. Raises
-        `OpenRouterError` (an `AppError`) with `OPENROUTER_API_KEY`
-        remediation on 401/403, generic preflight-failed on 5xx /
-        network / timeout. Called by `gather_diagrams()` once per pass
-        via duck-typed `hasattr` lookup.
-        """
+        """Check auth and connectivity with a `GET /models` (no vision call); raises
+        `OpenRouterError`. `gather_diagrams()` calls it once per pass."""
         self._client.preflight()
 
     def analyze(
@@ -124,8 +89,7 @@ class OpenRouterVisionBackend:
                 ],
             }
         ]
-        # route through `_agent_runtime.invoke_agent` for
-        # tracking. See AnthropicVisionBackend.analyze for rationale.
+        # Through `invoke_agent`, so the call is tracked.
         from .._agent_runtime import invoke_agent
 
         result = invoke_agent(

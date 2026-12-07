@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pagespeak"
-version = "0.24.2"
+version = "0.25.0"
 description = "Convert PDF, Word, and other documents into retrieval-ready markdown — one document or a whole corpus, diagrams turned to Mermaid."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -30,7 +30,7 @@ dependencies = [
     "markitdown[docx,pptx,xlsx,outlook]>=0.1.6,<0.2",
     "pw-foundation~=1.0",
     # pw-core's phash refuses the image formats whose decoders carry CVEs in the pdf extra's Pillow 10.4.
-    "pw-core[tracking,llm]~=1.0",
+    "pw-core[tracking,llm]~=1.1",
     # Not via pw-core[image-phash]: its Pillow>=12.3 floor can't co-install with
     # marker-pdf's Pillow<11 (pdf extra). 10.4 is the last release under that cap.
     "ImageHash>=4.3.2",

@@ -1,11 +1,4 @@
-"""Typer subcommand registration for `pagespeak repair-tables`.
-
-Surgically fixes Marker-broken tables — `<br>`-collapsed mega-cells and split
-multi-line-cell tables — in a converted output dir by splicing in the clean grid
-Docling extracts from the same PDF page — no
-whole-doc re-ingest, no re-vision. See `services/_table_repair.py` and
-`docs/audit.md`.
-"""
+"""Typer subcommand registration for `pagespeak repair-tables` (docs/repair-tables.md)."""
 
 from __future__ import annotations
 
@@ -13,7 +6,7 @@ from pathlib import Path
 
 import typer
 
-from ..services._staging import find_source_pdf
+from ..services._source_pdf import locate_source_pdf, recorded_source_of
 from ..services._table_repair import (
     RepairRecord,
     find_collapsed_cells,
@@ -34,9 +27,9 @@ def register(app: typer.Typer) -> None:
             "Patches the <stem>.raw.md checkpoint; re-run "
             "`convert <dir> --from cleanup --vision-cache-only` (matching the "
             "dir's .pagespeak-run.json flags) to propagate the fix to "
-            "sections/ at $0. Needs the source PDF (auto-located in "
-            "conversions/in/, or pass --source). Read each spliced table by "
-            "eye — Docling is a targeted table fix, not uniformly better."
+            "sections/ at $0. Needs the source PDF: --source, or the one found under "
+            "conversions/in/ from the run record (see docs/repair-tables.md). Read "
+            "each spliced table by eye — Docling is a targeted table fix, not uniformly better."
         ),
     )
     def repair_tables_cmd(
@@ -44,7 +37,9 @@ def register(app: typer.Typer) -> None:
             ..., exists=True, file_okay=False, dir_okay=True, help="A converted output dir."
         ),
         source: Path | None = typer.Option(
-            None, "--source", help="Source PDF (default: auto-locate in conversions/in/)."
+            None,
+            "--source",
+            help="Source PDF (default: the one the run record names in conversions/in/).",
         ),
         dry_run: bool = typer.Option(
             False, "--dry-run", help="Report what would change without writing."
@@ -65,10 +60,16 @@ def register(app: typer.Typer) -> None:
             typer.echo("no repairable tables found — nothing to repair")
             return
 
-        pdf = source or find_source_pdf(stem)
+        pdf: Path | None
+        if source is not None:
+            pdf, reason = source, f"{source} does not exist"
+        else:
+            name, sha = recorded_source_of(out_dir)
+            located = locate_source_pdf(stem, Path("conversions/in"), name=name, sha256=sha)
+            pdf, reason = located.path, located.reason
         if pdf is None or not pdf.exists():
             typer.echo(
-                f"found {total} repairable table(s) but no source PDF for '{stem}'. "
+                f"found {total} repairable table(s) but no source PDF for '{stem}': {reason}. "
                 "Pass --source <pdf> (Docling needs the page).",
                 err=True,
             )

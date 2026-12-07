@@ -225,9 +225,7 @@ _SPELLING_LIMIT = (
 )
 
 
-def test_a_link_spelling_a_destination_not_made_yet_differently_can_be_missed(
-    tmp_path: Path,
-) -> None:
+def test_a_link_spelling_a_destination_not_made_yet_differently_is_refused(tmp_path: Path) -> None:
     if not _one_folder_has_many_spellings(tmp_path):
         pytest.skip("this disk tells letter case apart, so the two spellings are two places")
     src = tmp_path / "out" / "Exam 1"
@@ -236,11 +234,32 @@ def test_a_link_spelling_a_destination_not_made_yet_differently_can_be_missed(
         tmp_path / "DELIVERY" / "Exam 1", target_is_directory=True
     )
 
-    _require_no_link_into(src, tmp_path / "delivery" / "Exam 1")
+    with pytest.raises(ValueError, match="leads to"):
+        strip_for_delivery(src, tmp_path / "delivery" / "Exam 1")
 
-    root = Path(__file__).resolve().parents[1]
-    for doc in ("docs/usage.md", "CHANGELOG.md"):
-        assert _SPELLING_LIMIT in (root / doc).read_text(encoding="utf-8"), doc
+    assert not (tmp_path / "delivery").exists()
+    assert _source_is_whole(src, "Exam 1")
+    usage = (Path(__file__).resolve().parents[1] / "docs" / "usage.md").read_text(encoding="utf-8")
+    assert _SPELLING_LIMIT not in usage
+
+
+def test_a_link_spelling_a_destination_not_made_yet_in_another_unicode_form_is_refused(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / unicodedata.normalize("NFC", "é")).mkdir()
+    if not (tmp_path / unicodedata.normalize("NFD", "é")).exists():
+        pytest.skip("this disk tells the two Unicode forms of a name apart")
+    src = tmp_path / "out" / "Exam 1"
+    _make_doc(src, "Exam 1")
+    (src / "sections" / "away").symlink_to(
+        tmp_path / "delivery" / unicodedata.normalize("NFD", "Exam é"), target_is_directory=True
+    )
+
+    with pytest.raises(ValueError, match="leads to"):
+        strip_for_delivery(src, tmp_path / "delivery" / unicodedata.normalize("NFC", "Exam é"))
+
+    assert not (tmp_path / "delivery").exists()
+    assert _source_is_whole(src, "Exam 1")
 
 
 def test_a_link_inside_a_linked_folder_is_checked_too(tmp_path: Path) -> None:
