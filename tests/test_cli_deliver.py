@@ -145,6 +145,20 @@ def test_deliver_cmd_refuses_a_broken_link_at_the_destination(tmp_path: Path) ->
     assert _tree(tmp_path) == before
 
 
+def test_deliver_cmd_refuses_a_dotdot_destination_through_a_file(tmp_path: Path) -> None:
+    src = tmp_path / "out" / "Exam 1"
+    _make_doc(src)
+    (tmp_path / "delivery" / "other").mkdir(parents=True)
+    (tmp_path / "delivery" / "book.zip").write_text("zip", encoding="utf-8")
+    before = _tree(tmp_path)
+
+    result = _deliver(str(src), "-o", str(tmp_path / "delivery" / "book.zip" / ".."))
+
+    assert result.exit_code == 1
+    assert len(_lines(result)) == 1 and "goes through" in result.output
+    assert _tree(tmp_path) == before
+
+
 def test_deliver_cmd_refuses_a_destination_link_that_loops(tmp_path: Path) -> None:
     src = tmp_path / "out" / "Exam 1"
     _make_doc(src)

@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import cast
 
 import typer
+from pw_foundation.exceptions import InvalidInputError
 
 from ..orchestrators._dispatch_setup import resolve_dir_mode_stem
 from ..services._rerun import RERUN_STAGES, RerunStage, invalidate_caches
@@ -67,7 +68,8 @@ def register(app: typer.Typer) -> None:
             "--source-stem",
             help=(
                 "Source filename stem (without extension). Default: the folder's "
-                f"<stem>{_RAW_SUFFIX}, else the input its {RUN_RECORD_FILENAME} names."
+                f"<stem>{_RAW_SUFFIX}, else the input its {RUN_RECORD_FILENAME} names. "
+                "Refused when the folder's checkpoints carry another name."
             ),
         ),
     ) -> None:
@@ -76,7 +78,10 @@ def register(app: typer.Typer) -> None:
             raise typer.BadParameter(f"stage must be one of {RERUN_STAGES}; got {stage!r}")
         if source_stem is None:
             source_stem = _infer_stem(output_dir)
-        deleted = invalidate_caches(output_dir, cast(RerunStage, stage), source_stem)
+        try:
+            deleted = invalidate_caches(output_dir, cast(RerunStage, stage), source_stem)
+        except InvalidInputError as e:
+            raise typer.BadParameter(str(e)) from e
         if not deleted:
             typer.echo(f"no caches to invalidate at stage={stage}", err=True)
             return

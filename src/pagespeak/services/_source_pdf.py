@@ -105,7 +105,7 @@ def readable_sha256(path: Path) -> str | None:
 def _named(name: str, in_dir: Path) -> list[Path]:
     if not in_dir.is_dir():
         return []
-    found = {p for p in in_dir.rglob(glob.escape(name)) if p.is_file()}
+    found = {p for p in in_dir.rglob(glob.escape(name), case_sensitive=True) if p.is_file()}
     found |= {p for p in staged_sources(in_dir) if p.name == name}
     return sorted(found)
 

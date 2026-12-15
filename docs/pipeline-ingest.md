@@ -41,7 +41,7 @@ The original document (`path`).
 
 ## Re-running just this stage
 
-`--rerun-from ingest` / `pagespeak invalidate <outdir> ingest` deletes `<stem>.raw.md`, `images/`, `chunks/`, `manifest.json`, **and every downstream checkpoint** — a full re-run. This re-invokes Marker/Docling/ MarkItDown, which on a large PDF is the multi-hour cost; reach for it only when the backend output itself is wrong. It reads the source document again, so give `convert` the source: `pagespeak convert <source> -o <outdir> --rerun-from ingest`. Given an output folder instead, `convert` refuses before deleting anything.
+`--rerun-from ingest` / `pagespeak invalidate <outdir> ingest` deletes `<stem>.raw.md`, `images/`, `chunks/`, `manifest.json`, **and every downstream checkpoint** — a full re-run. This re-invokes Marker/Docling/ MarkItDown, which on a large PDF is the multi-hour cost; reach for it only when the backend output itself is wrong. It reads the source document again, so give `convert` the source: `pagespeak convert <source> -o <outdir> --rerun-from ingest`. Given an output folder instead, `convert` refuses before deleting anything. Given that folder's own `<stem>.raw.md` as the document, it refuses the same way.
 
 ## Deep dive
 

@@ -45,8 +45,8 @@ def _is_local(dest: str) -> bool:
 
 def _flat_name(rel: Path) -> str:
     """Collision-resistant flat filename for a non-canonical ref (mirrors
-    `_remote_images._local_name`): the parts after an ``images`` component,
-    else the last two, dash-joined. Flat because the vision glob is
+    `_remote_images._local_name`, without its length cap): the parts after an
+    ``images`` component, else the last two, dash-joined. Flat because the vision glob is
     non-recursive."""
     parts = rel.parts
     try:

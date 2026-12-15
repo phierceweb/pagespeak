@@ -142,3 +142,64 @@ def test_to_markdown_records_pdf_backend_kwargs(tmp_path: Path, monkeypatch) -> 
     assert record is not None
     assert record["resolved_flags"]["pdf_backend_kwargs"] == kwargs
     assert record["ingest_flags"]["pdf_backend_kwargs"] == kwargs
+
+
+def _rerun(src: Path, out: Path | None, stage: str) -> None:
+    prepare_output_dir(
+        src,
+        out,
+        qti_mode=False,
+        rerun_from=stage,
+        cross_refs="keep",
+        cross_refs_was_default=False,
+        allow_partial_ingest=False,
+    )
+
+
+def _checkpoint_folder(out: Path) -> Path:
+    (out / "images").mkdir(parents=True)
+    (out / "sections").mkdir()
+    for name in ("doc.raw.md", "doc.cleaned.md", "images/keep.txt", "sections/keep.txt"):
+        (out / name).write_text("x", encoding="utf-8")
+    return out
+
+
+def test_a_rerun_given_the_folder_s_own_raw_checkpoint_as_a_file_is_refused(tmp_path: Path) -> None:
+    out = _checkpoint_folder(tmp_path / "out")
+    before = _listing(out)
+
+    with pytest.raises(ValueError) as refusal:
+        _rerun(out / "doc.raw.md", out, "ingest")
+
+    assert "'doc'" in str(refusal.value) and "'doc.raw'" in str(refusal.value)
+    assert _listing(out) == before
+
+
+def test_a_rerun_from_a_source_of_another_name_is_refused(tmp_path: Path) -> None:
+    out = _checkpoint_folder(tmp_path / "out")
+    src = tmp_path / "other.html"
+    src.write_text("<p>x</p>", encoding="utf-8")
+    before = _listing(out)
+
+    with pytest.raises(ValueError, match="none named 'other'"):
+        _rerun(src, out, "cleanup")
+
+    assert _listing(out) == before
+
+
+def test_a_rerun_of_the_folder_itself_still_runs(tmp_path: Path) -> None:
+    out = _checkpoint_folder(tmp_path / "out")
+
+    _rerun(out, None, "cleanup")
+
+    assert (out / "doc.raw.md").exists() and not (out / "doc.cleaned.md").exists()
+
+
+def test_a_rerun_from_the_source_the_folder_was_made_from_still_runs(tmp_path: Path) -> None:
+    out = _checkpoint_folder(tmp_path / "out")
+    src = tmp_path / "doc.html"
+    src.write_text("<p>x</p>", encoding="utf-8")
+
+    _rerun(src, out, "ingest")
+
+    assert not (out / "doc.raw.md").exists() and not (out / "images").exists()

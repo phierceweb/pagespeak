@@ -27,6 +27,7 @@ from ._deliver_paths import (
     _require_disjoint,
     _require_no_link_into,
     make_destination,
+    named_folder,
     remove_made,
 )
 from ._deliver_paths import _links_read as _links_read
@@ -220,14 +221,15 @@ def strip_for_delivery(source: str | Path, dest: str | Path) -> DeliveryResult:
 
     An existing `dest` — a folder, or a symlink to one — is emptied and refilled
     in place, so a finished delivery matches the current source (no stale orphans)
-    and a `dest` that is a link keeps pointing at the same folder. A broken
-    symlink or a file at `dest` is refused, and so is a `source` holding a folder
-    link that leads back into it, or a link that leads to `dest`, into it, or to a
-    folder above it. Folders made for `dest` are removed again on a refusal or
-    when `source` holds no document. Only `dest`'s contents are ever deleted;
-    `source` is read-only. A run that stops partway leaves `dest` incomplete.
+    and a `dest` that is a link keeps pointing at the same folder. A `dest` written
+    with `..` is the folder that path names. A broken symlink or a file at `dest`, or
+    on the way to a `dest` written with `..`, is refused, and so is a `source` holding
+    a folder link that leads back into it, or a link that leads to `dest`, into it, or
+    to a folder above it. Folders made for `dest` are removed again on a refusal or
+    when `source` holds no document. Only `dest`'s contents are ever deleted; `source`
+    is read-only. A run that stops partway leaves `dest` incomplete.
     """
-    src, dst = Path(source), Path(dest)
+    src, dst = Path(source), named_folder(Path(dest))
     made = _prepare(src, dst)
     result = _fill(src, dst, refill=not made)
     if not result.documents:
@@ -247,7 +249,7 @@ def deliver(source: str | Path, dest: str | Path, *, in_dir: Path | None = None)
         raise PreconditionError(
             f"delivery refused: {source} is part of a document; deliver its folder instead"
         )
-    src, dst = Path(source), Path(dest)
+    src, dst = Path(source), named_folder(Path(dest))
     made = _prepare(src, dst)
     try:
         ready = require_deliverable(src, in_dir=in_dir)

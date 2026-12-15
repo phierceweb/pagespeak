@@ -2,6 +2,14 @@
 
 Notable changes to pagespeak, newest first. The project is pre-1.0 — pin to a tagged release; `main` is the development line.
 
+## 0.26.0
+
+### Fixed
+- **`invalidate` and `convert --rerun-from` refuse a document name that matches none of the folder's checkpoints**, before deleting anything, and a name that is empty, `.`, `..` or holds a path separator. A mistyped `--source-stem`, a run record naming another file, or `convert <folder>/<stem>.raw.md -o <folder> --rerun-from <stage>` deleted `sections/` (and, at `ingest`, `images/`) and kept every checkpoint.
+- **`deliver` reads a destination written with `..` as the folder it names**, so an existing delivery reached that way is emptied and refilled like any other. `deliver -o <delivery>/zz/..` delivered over the old files, left a stray `zz`, and stopped with a traceback when the delivery already held `images/` or `sections/`. A destination written with `..` that goes through a broken link is refused in one line, where it printed a traceback.
+- **A remote picture whose local file name would pass 200 bytes is saved under a shortened name** (the name's start, ten characters of a hash of its URL, its extension). A name past the disk's limit stopped the conversion.
+- **The source-PDF lookup matches a recorded file name letter for letter on Python 3.13 and later.** On a disk that ignores letter case it matched a file in another letter case or Unicode form there.
+
 ## 0.25.0
 
 ### Added

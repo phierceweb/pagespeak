@@ -3,9 +3,13 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from pw_foundation.exceptions import InvalidInputError
 
 from pagespeak.services._rerun import (
+    CHECKPOINT_SUFFIXES,
     RERUN_STAGES,
+    RerunStage,
+    checkpoint_stems,
     files_to_invalidate,
     invalidate_caches,
     refuse_reingest_of_output_folder,
@@ -323,3 +327,73 @@ def test_rerun_from_normalize_busts_visioned_and_downstream(tmp_path) -> None:
     names = {p.name for p in files_to_invalidate(tmp_path, "normalize", "doc")}
     assert "doc.normalized.md" in names  # own structural file
     assert "doc.visioned.md" in names  # downstream → cascaded
+
+
+@pytest.mark.parametrize("stage", RERUN_STAGES)
+def test_a_stem_naming_no_checkpoint_is_refused_and_nothing_is_deleted(
+    tmp_path: Path, stage: RerunStage
+) -> None:
+    out = tmp_path / "out"
+    _populate(out)
+    (out / ".pagespeak-hierarchy.json").write_text("{}")
+    before = sorted(out.rglob("*"))
+
+    with pytest.raises(InvalidInputError) as refusal:
+        invalidate_caches(out, stage, "dcc")
+
+    message = str(refusal.value)
+    assert "'doc'" in message and "'dcc'" in message and "nothing was deleted" in message
+    assert sorted(out.rglob("*")) == before
+
+
+@pytest.mark.parametrize("stem", ["", ".", "..", "a/b", "doc/", "../other/other"])
+def test_a_stem_that_cannot_name_a_document_is_refused(tmp_path: Path, stem: str) -> None:
+    out = tmp_path / "out"
+    _populate(out)
+    _populate(tmp_path / "other", "other")
+    before = sorted(tmp_path.rglob("*"))
+
+    with pytest.raises(InvalidInputError) as refusal:
+        invalidate_caches(out, "ingest", stem)
+
+    assert f"{stem!r} cannot name a document" in str(refusal.value)
+    assert sorted(tmp_path.rglob("*")) == before
+
+
+def test_a_stem_that_cannot_name_a_document_is_refused_in_an_empty_folder(tmp_path: Path) -> None:
+    with pytest.raises(InvalidInputError, match="cannot name a document"):
+        invalidate_caches(tmp_path, "split", "")
+
+
+def test_a_trailing_space_in_the_name_is_refused_and_shown(tmp_path: Path) -> None:
+    files = _populate(tmp_path, "deck")
+
+    with pytest.raises(InvalidInputError) as refusal:
+        invalidate_caches(tmp_path, "ingest", "deck ")
+
+    assert "'deck '" in str(refusal.value) and "'deck'" in str(refusal.value)
+    assert files["images"].exists() and files["raw"].exists()
+
+
+def test_a_folder_with_no_checkpoint_is_not_checked(tmp_path: Path) -> None:
+    (tmp_path / "sections").mkdir()
+    for name in ("doc.md", "sections/keep.txt", "INDEX.md"):
+        (tmp_path / name).write_text("x", encoding="utf-8")
+
+    invalidate_caches(tmp_path, "split", "anything")
+
+    assert [p.name for p in tmp_path.iterdir()] == ["doc.md"]
+
+
+def test_checkpoint_stems_reads_each_stage_suffix_and_only_files(tmp_path: Path) -> None:
+    for name in ("a.raw.md", "b.visioned.md", "c.md", "notes.txt"):
+        (tmp_path / name).write_text("x", encoding="utf-8")
+    (tmp_path / "d.raw.md").mkdir()
+
+    assert checkpoint_stems(tmp_path) == {"a", "b"}
+    assert checkpoint_stems(tmp_path / "missing") == set()
+
+
+def test_checkpoint_suffixes_come_from_the_registry() -> None:
+    stages = ("raw", "cleaned", "normalized", "repaired", "structured", "visioned")
+    assert set(CHECKPOINT_SUFFIXES) == {f".{stage}.md" for stage in stages}

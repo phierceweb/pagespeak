@@ -16,6 +16,8 @@ from pw_core.fetch.images import default_namer, localize_images
 from pw_foundation.log import get_logger
 from pw_foundation.utils.env import resolve_bool, resolve_int
 
+from ._image_names import capped_name
+
 logger = get_logger(__name__)
 
 DOWNLOAD_REMOTE_IMAGES_ENV_VAR = "PAGESPEAK_DOWNLOAD_REMOTE_IMAGES"
@@ -27,8 +29,10 @@ DEFAULT_REMOTE_IMAGE_TIMEOUT_S = 30
 REMOTE_IMAGE_MAX_BYTES_ENV_VAR = "PAGESPEAK_REMOTE_IMAGE_MAX_BYTES"
 DEFAULT_REMOTE_IMAGE_MAX_BYTES = 25 * 1024 * 1024  # 25 MiB
 
-# The on-disk naming scheme; `_local_images._flat_name` mirrors it for local refs.
-_local_name = default_namer
+
+# The on-disk naming scheme; `_local_images._flat_name` mirrors it, without the length cap.
+def _local_name(url: str) -> str:
+    return capped_name(default_namer(url), url)
 
 
 class _BytesFetcher(Protocol):

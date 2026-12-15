@@ -4,11 +4,37 @@ and making, emptying and removing the destination."""
 from __future__ import annotations
 
 import contextlib
+import os
 import shutil
 from collections.abc import Iterator
 from pathlib import Path
 
 from pw_foundation.exceptions import InvalidInputError
+
+
+def named_folder(dst: Path) -> Path:
+    """`dst`, or the folder it names when it is written with `..`. A last name that is
+    a link stays the link, so a broken one is still refused as broken.
+
+    Raises:
+        NotADirectoryError: a `dst` written with `..` goes through a file or a link
+            that leads to no folder.
+    """
+    if ".." not in dst.parts:
+        return dst
+    _require_folders_on_the_way(dst)
+    return dst.resolve() if dst.name == ".." else dst.parent.resolve() / dst.name
+
+
+def _require_folders_on_the_way(dst: Path) -> None:
+    """`resolve()` steps over a file or a broken link as if it were a folder."""
+    at = Path()
+    for part in dst.parts[:-1]:
+        at = at.resolve().parent if part == ".." else at / part
+        if os.path.lexists(at) and not at.is_dir():
+            raise NotADirectoryError(
+                f"delivery destination goes through {at}, which is not a directory: {dst}"
+            )
 
 
 def _require_disjoint(src: Path, dst: Path) -> None:
@@ -87,8 +113,7 @@ def _empty(folder: Path) -> None:
 
 def make_destination(dst: Path) -> list[Path]:
     """Make `dst` and any missing folder above it; return those made, outermost first.
-    Made one at a time as spelled, so a `..` in `dst` never counts an existing folder
-    as made; a failure removes what was made."""
+    A failure removes what was made."""
     made: list[Path] = []
     try:
         for i in range(1, len(dst.parts) + 1):

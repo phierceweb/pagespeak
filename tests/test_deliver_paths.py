@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 from pw_foundation.exceptions import InvalidInputError
 
-from pagespeak.services._deliver import deliver, strip_for_delivery
-from pagespeak.services._deliver_paths import make_destination
+from pagespeak.services._deliver import DeliveryResult, deliver, strip_for_delivery
+from pagespeak.services._deliver_paths import make_destination, named_folder
 
 from .fixtures.delivered_docs import (
     _MASTER,
@@ -48,9 +49,7 @@ def test_a_source_with_no_document_leaves_no_destination_behind(tmp_path: Path) 
     assert not (tmp_path / "delivery").exists()
 
 
-def test_a_destination_spelled_through_a_folder_not_made_yet_is_not_emptied(
-    tmp_path: Path,
-) -> None:
+def test_a_destination_spelled_through_a_folder_not_made_yet_is_that_folder(tmp_path: Path) -> None:
     src = tmp_path / "out" / "doc"
     src.mkdir(parents=True)
     (src / "doc.md").write_text("# Doc\n", encoding="utf-8")
@@ -60,8 +59,165 @@ def test_a_destination_spelled_through_a_folder_not_made_yet_is_not_emptied(
 
     strip_for_delivery(src, keep / "a" / "..")
 
-    assert (keep / "mine.txt").read_text(encoding="utf-8") == "m"
-    assert (keep / "doc.md").exists()
+    assert [p.name for p in keep.iterdir()] == ["doc.md"]
+
+
+def _delivered_before(root: Path) -> tuple[Path, Path]:
+    """A source, and an earlier delivery of it that holds one picture since replaced."""
+    src, dest = root / "out" / "doc", root / "delivery" / "doc"
+    for folder, picture in ((src, "new.png"), (dest, "old.png")):
+        (folder / "images").mkdir(parents=True)
+        (folder / "doc.md").write_text("# Doc\n", encoding="utf-8")
+        (folder / "images" / picture).write_bytes(picture.encode())
+    return src, dest
+
+
+def _tree(root: Path) -> dict[str, bytes | str | None]:
+    return {
+        str(p.relative_to(root)): f"-> {p.readlink()}"
+        if p.is_symlink()
+        else (None if p.is_dir() else p.read_bytes())
+        for p in root.rglob("*")
+    }
+
+
+@pytest.mark.parametrize("run", [strip_for_delivery, deliver])
+def test_an_existing_delivery_reached_through_a_missing_folder_is_refilled(
+    tmp_path: Path, run: Callable[[Path, Path], DeliveryResult]
+) -> None:
+    src, dest = _delivered_before(tmp_path)
+
+    run(src, dest / "zz" / "..")
+
+    assert [p.name for p in (dest / "images").iterdir()] == ["new.png"]
+    assert not (dest / "zz").exists()
+
+
+@pytest.mark.parametrize(
+    "spell",
+    [
+        pytest.param(lambda d: d / "zz" / "..", id="dest/zz/.."),
+        pytest.param(lambda d: d.parent / "missing" / ".." / d.name, id="missing/../dest"),
+        pytest.param(lambda d: d / ".." / d.name, id="dest/../dest"),
+    ],
+)
+def test_every_spelling_of_a_destination_delivers_the_same_tree(
+    tmp_path: Path, spell: Callable[[Path], Path]
+) -> None:
+    plain_src, plain = _delivered_before(tmp_path / "plain")
+    src, dest = _delivered_before(tmp_path / "spelled")
+
+    strip_for_delivery(plain_src, plain)
+    strip_for_delivery(src, spell(dest))
+
+    assert _tree(tmp_path / "spelled") == _tree(tmp_path / "plain")
+
+
+def test_a_relative_destination_starting_with_dotdot_is_delivered_where_it_points(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _delivered_before(tmp_path / "work")
+    monkeypatch.chdir(tmp_path / "work" / "out")
+
+    result = strip_for_delivery(Path("doc"), Path("../delivery/doc"))
+
+    dest = tmp_path / "work" / "delivery" / "doc"
+    assert result.dest.samefile(dest) and (dest / "images" / "new.png").exists()
+
+
+def test_dotdot_after_a_link_is_the_parent_of_the_folder_the_link_leads_to(
+    tmp_path: Path,
+) -> None:
+    src = tmp_path / "out" / "doc"
+    _make_doc(src, "doc")
+    manuals = tmp_path / "coll" / "manuals"
+    (manuals / "doc").mkdir(parents=True)
+    (manuals / "new").mkdir()
+    (manuals / "new" / "doc.md").write_text("stale\n", encoding="utf-8")
+    beside_the_link = tmp_path / "delivery" / "new"
+    beside_the_link.mkdir(parents=True)
+    (beside_the_link / "mine.txt").write_text("mine", encoding="utf-8")
+    link = tmp_path / "delivery" / "doc2"
+    link.symlink_to(manuals / "doc", target_is_directory=True)
+
+    strip_for_delivery(src, link / ".." / "new")
+
+    assert (manuals / "new" / "doc.md").read_text(encoding="utf-8") == _MASTER
+    assert [p.name for p in beside_the_link.iterdir()] == ["mine.txt"]
+
+
+@pytest.mark.parametrize("through", ["out", "missing"])
+def test_a_broken_link_is_refused_at_a_destination_written_with_dotdot(
+    tmp_path: Path, through: str
+) -> None:
+    src, dest = _delivered_before(tmp_path)
+    link = tmp_path / "delivery" / "link"
+    link.symlink_to(tmp_path / "moved" / "doc")
+
+    with pytest.raises(NotADirectoryError, match="broken symlink"):
+        strip_for_delivery(src, tmp_path / through / ".." / "delivery" / "link")
+
+    assert link.is_symlink() and not (tmp_path / "moved").exists()
+    assert not (tmp_path / "missing").exists()
+
+
+def _shelves(root: Path) -> Path:
+    """Beside a source and its delivery: a file, broken and looping links, and a link to
+    a collection folder that holds a file of its own."""
+    src, _ = _delivered_before(root)
+    manuals = root / "coll" / "manuals"
+    manuals.mkdir(parents=True)
+    (root / "coll" / "scan").write_text("scan", encoding="utf-8")
+    delivery = root / "delivery"
+    (delivery / "book.zip").write_text("zip", encoding="utf-8")
+    for name, target in (
+        ("shelf", manuals),
+        ("zip", delivery / "book.zip"),
+        ("gone", root / "moved" / "x"),
+        ("loop", delivery / "loop"),
+    ):
+        (delivery / name).symlink_to(target)
+    return src
+
+
+@pytest.mark.parametrize("run", [strip_for_delivery, deliver])
+@pytest.mark.parametrize(
+    ("spelled", "named"),
+    [
+        ("delivery/book.zip/..", "book.zip"),
+        ("delivery/book.zip/../doc", "book.zip"),
+        ("delivery/zip/../doc", "zip"),
+        ("delivery/loop/..", "loop"),
+        ("delivery/loop/../doc", "loop"),
+        ("delivery/gone/..", "gone"),
+        ("delivery/gone/../doc", "gone"),
+        ("delivery/gone/zz/../../doc", "gone"),
+        ("delivery/shelf/../scan/../doc", "scan"),
+        ("out/../delivery/gone/new", "gone"),
+        ("out/../delivery/loop/new", "loop"),
+        ("out/../delivery/book.zip/new", "book.zip"),
+    ],
+)
+def test_a_dotdot_destination_through_something_that_is_no_folder_is_refused(
+    tmp_path: Path, spelled: str, named: str, run: Callable[[Path, Path], DeliveryResult]
+) -> None:
+    src = _shelves(tmp_path)
+    before = _tree(tmp_path)
+
+    with pytest.raises(NotADirectoryError, match=f"goes through .*{named}, which is not a"):
+        run(src, tmp_path / spelled)
+
+    assert _tree(tmp_path) == before
+
+
+def test_a_destination_without_dotdot_is_used_as_typed(tmp_path: Path) -> None:
+    link = tmp_path / "link"
+    link.symlink_to(tmp_path)
+    (tmp_path / "gone").symlink_to(tmp_path / "moved")
+
+    assert named_folder(Path("delivery/doc")) == Path("delivery/doc")
+    assert named_folder(link) == link
+    assert named_folder(tmp_path / "gone" / "doc") == tmp_path / "gone" / "doc"
 
 
 def test_a_destination_that_cannot_be_made_leaves_nothing_behind(tmp_path: Path) -> None:

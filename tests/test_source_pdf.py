@@ -267,6 +267,15 @@ def test_a_recorded_name_with_brackets_is_matched_as_written(tmp_path: Path) -> 
     assert got == SourcePdf(pdf, "")
 
 
+def test_a_recorded_name_in_another_letter_case_is_not_that_file(tmp_path: Path) -> None:
+    in_dir = tmp_path / "in"
+    _fake_pdf(in_dir / "sub" / "Harbour Light.pdf", b"x")
+
+    found = locate_source_pdf("harbour-light", in_dir, name="harbour light.pdf", sha256=None)
+
+    assert found.path is None
+
+
 def test_a_record_naming_its_pdf_as_input_is_held_to_the_recorded_bytes(tmp_path: Path) -> None:
     _fake_pdf(tmp_path / "in" / "a" / "Guide.pdf", b"old edition")
     right = _fake_pdf(tmp_path / "in" / "b" / "Guide.pdf", b"this one")

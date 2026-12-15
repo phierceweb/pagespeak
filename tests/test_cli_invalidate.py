@@ -199,3 +199,44 @@ def test_invalidate_empty_dir_silent_noop(tmp_path: Path) -> None:
 
     assert result.exit_code == 0
     assert "no caches to invalidate" in result.output
+
+
+def test_invalidate_refuses_a_typed_stem_that_names_no_checkpoint(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    _rerun_folder(out)
+    for other in "cebad":
+        (out / f"{other}.raw.md").write_text("raw", encoding="utf-8")
+    before = sorted(out.rglob("*"))
+
+    result = runner.invoke(app, ["invalidate", str(out), "ingest", "--source-stem", "dcc"])
+
+    assert result.exit_code == 2, result.output
+    message = _plain(result.output)
+    assert "'a', 'b', 'c', 'd', 'doc', 'e'" in message and "'dcc'" in message
+    assert sorted(out.rglob("*")) == before
+
+
+def test_invalidate_refuses_an_empty_typed_stem(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    _rerun_folder(out)
+    before = sorted(out.rglob("*"))
+
+    result = runner.invoke(app, ["invalidate", str(out), "ingest", "--source-stem", ""])
+
+    assert result.exit_code == 2 and "cannot name a document" in _plain(result.output)
+    assert sorted(out.rglob("*")) == before
+
+
+@pytest.mark.parametrize("recorded", ["other.pdf", "."])
+def test_invalidate_refuses_a_recorded_name_that_matches_no_checkpoint(
+    tmp_path: Path, recorded: str
+) -> None:
+    out = tmp_path / "out"
+    _rerun_folder(out, recorded=recorded)
+    (out / "doc.raw.md").unlink()
+    before = sorted(out.rglob("*"))
+
+    result = runner.invoke(app, ["invalidate", str(out), "ingest"])
+
+    assert result.exit_code == 2, result.output
+    assert sorted(out.rglob("*")) == before

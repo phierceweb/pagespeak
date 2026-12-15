@@ -36,6 +36,7 @@ Content-keyed caches per stage (key encodes validity; cascade preserves):
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Literal, get_args
 
@@ -104,6 +105,50 @@ PAGESPEAK_REGISTRY = StageRegistry(
 )
 
 
+CHECKPOINT_SUFFIXES: tuple[str, ...] = tuple(
+    template.removeprefix("{stem}")
+    for stage in PAGESPEAK_REGISTRY.stages
+    for template in stage.structural_files
+    if template.startswith("{stem}")
+)
+
+
+def checkpoint_stems(output_dir: Path) -> set[str]:
+    """The document names the folder's stage checkpoints carry."""
+    if not output_dir.is_dir():
+        return set()
+    return {
+        path.name.removesuffix(suffix)
+        for path in output_dir.iterdir()
+        for suffix in CHECKPOINT_SUFFIXES
+        if path.name.endswith(suffix) and path.is_file()
+    }
+
+
+def require_checkpoint_stem(output_dir: Path, source_stem: str) -> None:
+    """Refuse a document name the folder's checkpoints do not carry.
+
+    Several stages delete files that carry no name (`images/`, `sections/`), so a wrong
+    name would delete those and keep every checkpoint. A folder with no checkpoint is
+    only checked for a name no document can have.
+
+    Raises:
+        InvalidInputError: the name is not a file stem, or no checkpoint carries it.
+    """
+    separators = {sep for sep in ("/", os.sep, os.altsep) if sep}
+    if source_stem in ("", ".", "..") or any(sep in source_stem for sep in separators):
+        raise InvalidInputError(
+            f"{source_stem!r} cannot name a document: a stem is a file name without its extension"
+        )
+    stems = checkpoint_stems(output_dir)
+    if stems and source_stem not in stems:
+        held = ", ".join(repr(stem) for stem in sorted(stems))
+        raise InvalidInputError(
+            f"{output_dir} holds the checkpoints of {held}, "
+            f"and none named {source_stem!r}; nothing was deleted"
+        )
+
+
 def files_to_invalidate(output_dir: Path, stage: RerunStage, source_stem: str) -> list[Path]:
     """All files to delete for `--rerun-from <stage>`.
 
@@ -124,9 +169,14 @@ def files_to_invalidate(output_dir: Path, stage: RerunStage, source_stem: str) -
 
 def invalidate_caches(output_dir: Path, stage: RerunStage, source_stem: str) -> list[Path]:
     """Delete caches per the cascade rule. Returns the list of paths
-    that actually existed and were removed."""
+    that actually existed and were removed.
+
+    Raises:
+        InvalidInputError: see `require_checkpoint_stem`; nothing is deleted.
+    """
     if stage not in RERUN_STAGES:
         raise ValueError(f"unknown rerun stage: {stage!r}. Valid: {RERUN_STAGES}")
+    require_checkpoint_stem(output_dir, source_stem)
     deleted: list[Path] = _invalidate_caches(
         output_dir,
         stage=stage,
@@ -148,10 +198,13 @@ def refuse_reingest_of_output_folder(src: Path, stage: str | None, *, qti_mode: 
 
 
 __all__ = [
+    "CHECKPOINT_SUFFIXES",
     "PAGESPEAK_REGISTRY",
     "RERUN_STAGES",
     "RerunStage",
+    "checkpoint_stems",
     "files_to_invalidate",
     "invalidate_caches",
     "refuse_reingest_of_output_folder",
+    "require_checkpoint_stem",
 ]

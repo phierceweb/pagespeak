@@ -75,7 +75,7 @@ A missing or unreadable record inherits nothing (a warning is logged); a recorde
 pagespeak invalidate ./out cleanup
 ```
 
-Same invalidation logic, no re-run. It takes the document's name from the folder's `<stem>.raw.md`, else from the input `.pagespeak-run.json` names; pass `--source-stem <stem>` for a folder with neither, or with more than one `<stem>.raw.md`. Useful for:
+Same invalidation logic, no re-run. It takes the document's name from the folder's `<stem>.raw.md`, else from the input `.pagespeak-run.json` names; pass `--source-stem <stem>` for a folder with neither, or with more than one `<stem>.raw.md`. `invalidate`, and `convert --rerun-from`, refuse a document name that none of the folder's checkpoints carries, and a name that is empty, `.`, `..` or holds a path separator, before deleting anything. A folder with no stage checkpoint is not checked for a matching name. Useful for:
 
 - Staging a fresh re-test before running multiple `convert` invocations.
 - Scripted batch operations (invalidate across a fleet of output dirs, then trigger CI).
