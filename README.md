@@ -1,8 +1,12 @@
-# pagespeak
+# <img src="https://raw.githubusercontent.com/phierceweb/pagespeak/main/.github/images/icon.png" alt="" width="32" height="32" align="absmiddle"> pagespeak
 
 [![PyPI](https://img.shields.io/pypi/v/pagespeak)](https://pypi.org/project/pagespeak/) · [Project page](https://phierceweb.com/projects/pagespeak/)
 
 Convert PDF, Word, and other documents into retrieval-ready markdown — one document or a whole corpus, diagrams turned to Mermaid.
+
+![A printed troubleshooting flowchart beside the text pagespeak wrote for it: a short description, then a Mermaid flowchart with each Yes and No on its own branch.](https://raw.githubusercontent.com/phierceweb/pagespeak/main/.github/images/chart-to-mermaid.png)
+
+<sub>A troubleshooting chart from a generator manual, and the description and Mermaid flowchart pagespeak wrote for it with Claude Haiku reading the picture. Chart: TM 9-6115-671-14, U.S. Departments of the Army and the Air Force and Headquarters, Marine Corps; approved for public release.</sub>
 
 ## Why
 
