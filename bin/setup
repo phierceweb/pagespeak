@@ -2,13 +2,14 @@
 # Create venv and install pagespeak editable with dev extras.
 #
 # Extras are ADDITIVE — combine flags freely:
-#   --pdf               marker-pdf (heavy: torch + surya, ~2GB)
-#   --docling           docling PDF backend (pdf-docling extra)
+#   --pdf               docling, the default PDF reader (heavy: torch)
+#   --marker            marker-pdf, the other PDF reader (heavy: torch + surya, ~2GB)
+#   --docling           same as --pdf
 #   --docx-structured   python-docx (structure-faithful DOCX)
 #   --layout            pypdfium2 (layout PDF backend: a book read with its
-#                       profile; light — also ships with --pdf / --docling)
+#                       profile; light — also ships with --pdf / --marker)
 #   --tophat            pypdfium2 (Top Hat quiz-export PDF backend; light —
-#                       also ships with --pdf / --docling)
+#                       also ships with --pdf / --marker)
 #   --web               web console (FastAPI + uvicorn)
 #   --postgres          psycopg2 (Postgres LLM-tracking DB driver; only
 #                       needed when DATABASE_URL points at Postgres)
@@ -43,6 +44,9 @@ for arg in "$@"; do
     --pdf)
       EXTRAS="$EXTRAS,pdf"
       ;;
+    --marker)
+      EXTRAS="$EXTRAS,pdf-marker"
+      ;;
     --docling)
       EXTRAS="$EXTRAS,pdf-docling"
       ;;
@@ -62,16 +66,17 @@ for arg in "$@"; do
       EXTRAS="$EXTRAS,postgres"
       ;;
     --all)
-      EXTRAS="dev,pdf,pdf-docling,docx-structured,layout,tophat,web,postgres"
+      EXTRAS="dev,pdf,pdf-marker,pdf-docling,docx-structured,layout,tophat,web,postgres"
       ;;
     --help|-h)
-      echo "Usage: bin/setup [--all] [--pdf] [--docling] [--docx-structured] [--layout] [--tophat] [--web] [--postgres]"
+      echo "Usage: bin/setup [--all] [--pdf] [--marker] [--docling] [--docx-structured] [--layout] [--tophat] [--web] [--postgres]"
       echo ""
       echo "Extras are additive — combine flags freely."
       echo ""
       echo "  --all               Every extra below — needed to run the FULL test suite"
-      echo "  --pdf               marker-pdf (~2GB: torch + surya; required for PDF support)"
-      echo "  --docling           docling PDF backend (pdf-docling extra)"
+      echo "  --pdf               docling, the default PDF reader (heavy: torch)"
+      echo "  --marker            marker-pdf, the other PDF reader (~2GB: torch + surya)"
+      echo "  --docling           same as --pdf"
       echo "  --docx-structured   python-docx (structure-faithful DOCX)"
       echo "  --layout            pypdfium2 (layout PDF backend: a book read with its profile; light)"
       echo "  --tophat            pypdfium2 (Top Hat quiz-export PDF backend; light)"

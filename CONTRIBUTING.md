@@ -24,7 +24,7 @@ cd pagespeak
 bin/setup --all          # venv + editable install + every optional extra
 ```
 
-`bin/setup --all` installs every extra (PDF/Marker, Docling, python-docx, web),
+`bin/setup --all` installs every extra (Docling, Marker, python-docx, web),
 which the full test suite needs. For lighter work, plain `bin/setup` installs the
 markitdown-only core; tests that need a missing extra skip cleanly.
 

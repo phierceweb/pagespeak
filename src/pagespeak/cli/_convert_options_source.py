@@ -7,6 +7,7 @@ from pathlib import Path
 
 import typer
 
+from ..backends._pdf_dispatch import DEFAULT_PDF_BACKEND
 from ._backend_kwargs import HELP as BACKEND_KWARGS_HELP
 
 INPUT_PATH = typer.Argument(..., exists=True, dir_okay=True, readable=True)
@@ -53,14 +54,14 @@ CROSS_REFS = typer.Option(
     help="How to handle \\[label](#page-X-Y) refs: keep | strip | remap.",
 )
 PDF_BACKEND = typer.Option(
-    "marker",
+    DEFAULT_PDF_BACKEND,
     "--pdf-backend",
-    help="PDF backend: 'marker' (default) | 'docling' (requires pagespeak\\[pdf-docling]; pair with --heading-hierarchy, else every heading lands at one level) | 'tophat' (Top Hat quiz-export PDFs → per-question markdown, requires pagespeak\\[tophat]) | 'layout' (a book read from its text layer with its profile, <source>.layout.yaml; requires pagespeak\\[layout]; see docs/layout-backend.md).",
+    help="PDF backend: 'docling' (default; requires pagespeak\\[pdf]) | 'marker' (requires pagespeak\\[pdf-marker]; for code, formulas, scans, or a document Docling loses text on) | 'tophat' (Top Hat quiz-export PDFs → per-question markdown, requires pagespeak\\[tophat]) | 'layout' (a book read from its text layer with its profile, <source>.layout.yaml; requires pagespeak\\[layout]; see docs/layout-backend.md).",
 )
 HEADING_HIERARCHY = typer.Option(
-    False,
+    True,
     "--heading-hierarchy/--no-heading-hierarchy",
-    help="Docling PDF only. Infer real heading levels from PDF bookmarks, then section numbering, then font style, instead of Docling's flat single-level default. Helps documents with an embedded outline or 'Section N.'/'N.M' numbering; not a win on documents with neither. Off by default. Requires docling>=2.109. See docs/backends.md.",
+    help="Docling PDF only; the other PDF backends ignore it. Infer real heading levels from PDF bookmarks, then section numbering, then font style. On by default; --no-heading-hierarchy gives Docling's flat single level. Requires docling>=2.109. See docs/backends.md.",
 )
 PDF_BACKEND_KWARGS = typer.Option(None, "--pdf-backend-kwargs", help=BACKEND_KWARGS_HELP)
 DECORATION_THRESHOLD = typer.Option(
@@ -78,7 +79,7 @@ DECORATION_HAMMING_DISTANCE = typer.Option(
 REPAIR_TABLES = typer.Option(
     False,
     "--repair-tables/--no-repair-tables",
-    help="Marker PDF only. After ingest, splice Docling's clean grid over Marker-broken tables — both <br>-collapsed mega-cells (a multi-column table jammed into one cell) and split multi-line-cell tables (one row per wrapped line). Off by default; requires pagespeak\\[pdf-docling]. Same fix as the standalone `pagespeak repair-tables` command, run inline. See docs/repair-tables.md.",
+    help="Marker PDF only. After ingest, splice Docling's clean grid over Marker-broken tables — both <br>-collapsed mega-cells (a multi-column table jammed into one cell) and split multi-line-cell tables (one row per wrapped line). Off by default; requires Docling (pagespeak\\[pdf]). Same fix as the standalone `pagespeak repair-tables` command, run inline. See docs/repair-tables.md.",
 )
 DOCX_BACKEND = typer.Option(
     "markitdown",

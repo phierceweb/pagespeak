@@ -233,9 +233,9 @@ def convert_pdf_docling(
             WARNING.
         heading_hierarchy: Infer real heading levels (bookmarks > section
             numbering > font style) instead of Docling's default flat
-            single-level output. Off by default — it helps documents with
-            an embedded outline or `Section N.` / `N.M` numbering, and
-            hurts documents carrying neither. Needs `docling>=2.109`;
+            single-level output. It helps documents with an embedded
+            outline or `Section N.` / `N.M` numbering; a document with
+            neither gets levels from font style. Needs `docling>=2.109`;
             older versions log a WARNING and stay flat. Also promotes the
             resulting tree to start at H1 when Docling emits no title.
         backend_kwargs: Pipeline-option overrides forwarded to
@@ -248,10 +248,9 @@ def convert_pdf_docling(
         from docling.datamodel.base_models import InputFormat
         from docling.document_converter import DocumentConverter, PdfFormatOption
     except ImportError as e:
-        raise ImportError(
-            "Docling backend requires the docling package. "
-            "Install with: pip install pagespeak[pdf-docling]"
-        ) from e
+        from ._pdf_dispatch import DOCLING_MISSING
+
+        raise ImportError(DOCLING_MISSING) from e
 
     opts = _build_pipeline_options(
         force_ocr=force_ocr,

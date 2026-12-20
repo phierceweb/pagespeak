@@ -97,6 +97,13 @@ def test_raw_resume_refuses_a_different_pdf_backend(tmp_path: Path) -> None:
         _convert_without_backend(src, out, pdf_backend="docling")
 
 
+def test_raw_resume_refuses_a_marker_folder_read_with_the_default(tmp_path: Path) -> None:
+    src, out = _pdf_raw_checkpoint(tmp_path, {"pdf_backend": "marker"})
+    with pytest.raises(ValueError, match=r"pdf_backend: 'marker' → 'docling'"):
+        _convert_without_backend(src, out)
+    assert (out / "doc.raw.md").read_text(encoding="utf-8").startswith("# from the earlier run")
+
+
 def test_raw_resume_refuses_a_different_page_range(tmp_path: Path) -> None:
     src, out = _pdf_raw_checkpoint(tmp_path, {"pdf_backend": "marker", "page_range": "0-19"})
     with pytest.raises(ValueError, match="page_range"):
@@ -108,13 +115,16 @@ def test_raw_resume_accepts_matching_and_unrecorded_flags(tmp_path: Path) -> Non
     not evidence of a mismatch. `heading_hierarchy` only matters under docling."""
     cases = [
         {"pdf_backend": "marker", "page_range": "0-2", "heading_hierarchy": True},
+        {"pdf_backend": "marker", "heading_hierarchy": False},
+        {"pdf_backend": "tophat", "heading_hierarchy": False},
         {"pdf_backend": "marker"},
         None,
     ]
     for i, recorded in enumerate(cases):
         src, out = _pdf_raw_checkpoint(tmp_path / str(i), recorded)
-        result = _convert_without_backend(src, out, pdf_backend="marker", page_range=[0, 1, 2])
-        assert result.markdown.startswith("# from the earlier run")
+        reader = (recorded or {}).get("pdf_backend", "marker")
+        result = _convert_without_backend(src, out, pdf_backend=reader, page_range=[0, 1, 2])
+        assert "# from the earlier run" in result.markdown
 
 
 def _write_record(out: Path, record: dict[str, object]) -> None:
@@ -485,7 +495,9 @@ def test_raw_resume_accepts_the_same_kind_of_object_in_backend_kwargs(tmp_path: 
     src, out = _pdf_raw_checkpoint(tmp_path, None)
     recorded = json_safe({"svc": _Service()})
     _write_record(out, {"ingest_flags": {"pdf_backend": "marker", "pdf_backend_kwargs": recorded}})
-    result = _convert_without_backend(src, out, pdf_backend_kwargs={"svc": _Service()})
+    result = _convert_without_backend(
+        src, out, pdf_backend="marker", pdf_backend_kwargs={"svc": _Service()}
+    )
     assert result.markdown.startswith("# from the earlier run")
 
 
@@ -496,7 +508,9 @@ def test_raw_resume_treats_absent_and_empty_backend_kwargs_alike(tmp_path: Path)
             out,
             {"ingest_flags": {"pdf_backend": "marker", "pdf_backend_kwargs": recorded}},
         )
-        result = _convert_without_backend(src, out, pdf_backend_kwargs=current)
+        result = _convert_without_backend(
+            src, out, pdf_backend="marker", pdf_backend_kwargs=current
+        )
         assert result.markdown.startswith("# from the earlier run")
 
 

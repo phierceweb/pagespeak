@@ -6,7 +6,7 @@
 
 Most of the time you want `pagespeak convert <input>`, which runs ingest internally and then runs Phase 3 in one go. Reach for `ingest` directly when:
 
-- **Very long PDFs** (~500+ pages) where you want chunked-parallel Marker workers (`--workers N`) and then want to iterate on Phase 3 separately without repeating the expensive backend step.
+- **Very long PDFs** (~500+ pages) where you want chunked-parallel workers (`--workers N`) and then want to iterate on Phase 3 separately without repeating the expensive backend step.
 - **Crash recovery** — if a long ingest crashes mid-run, re-invoking the same `pagespeak ingest` command resumes from completed chunks; only the unfinished chunks re-run.
 - **Two-command UX** — ingest once, iterate on cleanup / normalize / split many times: `pagespeak ingest thick.pdf -o ./out --workers 4` then `pagespeak convert ./out --normalize-headings --preset rag-default`.
 
@@ -38,22 +38,22 @@ pagespeak ingest manual.pdf -o ./out
 # equivalent to what convert runs internally
 ```
 
-- Calls Marker (or Docling, or MarkItDown) on the full document in one shot.
+- Calls Docling (or Marker, or MarkItDown) on the full document in one shot.
 - Writes `<stem>.raw.md` and `images/`.
 - No `manifest.json`. No `chunks/`.
-- Best output quality: Marker decides heading depth from full-document font statistics, so the heading hierarchy is consistent.
+- Best output quality: the reader sees the whole document (Marker decides heading depth from full-document font statistics), so the heading hierarchy is consistent.
 
 ### Chunked-parallel (`--workers N`, PDF-only)
 
 ```bash
-pagespeak ingest thick-textbook.pdf -o ./out --workers 4 --device cpu
+pagespeak ingest thick-textbook.pdf -o ./out --pdf-backend marker --workers 4 --device cpu
 ```
 
-- Slices the PDF into N-page chunks (default 50 pages each) and runs Marker in a `ProcessPoolExecutor` of N workers simultaneously.
+- Slices the PDF into N-page chunks (default 50 pages each) and runs the reader in a `ProcessPoolExecutor` of N workers simultaneously.
 - After all chunks complete, concatenates them into `<stem>.raw.md` and flattens images into `images/` with page-range-prefixed basenames (e.g. `0-49-_page_0_Figure_1.jpeg`) to prevent collisions across chunks.
 - Page-anchor IDs (`<span id="page-X-Y"></span>`) are absolutized during concatenation so chunk-local page numbers don't collide.
 - Writes `manifest.json` and `chunks/<page_range>/` per chunk.
-- **Heading quality trade-off:** chunking flattens Marker's heading hierarchy because Marker computes depth from local font statistics that don't agree across chunk boundaries. Use `--normalize-headings` (or `--preset textbook`) in the subsequent `convert` phase to compensate; or use `--pdf-backend docling --heading-hierarchy`, which reads levels from the PDF's bookmarks and numbering and is fast enough on CPU to run a large document without `--workers` (see [backends.md](backends.md#speed)).
+- **Heading quality trade-off:** chunking flattens Marker's heading hierarchy because Marker computes depth from local font statistics that don't agree across chunk boundaries. Use `--normalize-headings` (or `--preset textbook`) in the subsequent `convert` phase to compensate; or stay on Docling, the default, which reads levels from the PDF's bookmarks and numbering and is fast enough on CPU to run a large document without `--workers` (see [backends.md](backends.md#speed)).
 
 ## Flags
 
@@ -62,12 +62,12 @@ pagespeak ingest thick-textbook.pdf -o ./out --workers 4 --device cpu
 | `<input>` | (required) | Path to the source document |
 | `--output-dir`, `-o` | (required) | Directory for `<stem>.raw.md` and `images/` |
 | `--workers`, `-w` | `1` | Worker count. `1` = single-process; `N > 1` = chunked-parallel (PDF only; refused with `--pdf-backend tophat` or `layout`, which read the whole document in one pass). Override the default via `PAGESPEAK_WORKERS` (applied to PDF input only). |
-| `--chunk-pages` | `50` (or `PAGESPEAK_CHUNK_PAGES`) | Pages per chunk (chunked path only). Smaller = finer-grained resume; larger = less Marker model-load overhead per chunk. |
+| `--chunk-pages` | `50` (or `PAGESPEAK_CHUNK_PAGES`) | Pages per chunk (chunked path only). Smaller = finer-grained resume; larger = less model-load overhead per chunk. |
 | `--max-pages` | (all) | PDF only — convert just the first N pages, as a trial on a slice, with any `--workers`. Not with `--pdf-backend tophat` or `layout`, which read the whole document. A later `convert` of the whole source into the same dir refuses the trial's `raw.md`. |
 | `--device` | (auto) | `cpu` / `mps` / `cuda`. `cpu` avoids the surya/MPS crash on Apple Silicon. |
 | `--force-ocr` | off | PDF only — force OCR even on text-bearing PDFs. |
-| `--pdf-backend` | `marker` | `marker` (default), `docling` (pair with `--heading-hierarchy`, else every heading lands at one level), `tophat`, or `layout` (a book read with its profile). See [docs/backends.md](backends.md). |
-| `--heading-hierarchy` / `--no-heading-hierarchy` | off | Docling PDF only. Heading levels from PDF bookmarks → section numbering → font style. Requires `docling>=2.109`. |
+| `--pdf-backend` | `docling` | `docling` (default), `marker`, `tophat`, or `layout` (a book read with its profile). `ingest` does not read the folder's run record: name the reader when re-ingesting a folder that was read with another one. See [docs/backends.md](backends.md). |
+| `--heading-hierarchy` / `--no-heading-hierarchy` | on | Docling PDF only; the other readers ignore it. Heading levels from PDF bookmarks → section numbering → font style; `--no-heading-hierarchy` gives one flat level. Requires `docling>=2.109`. |
 | `--pdf-backend-kwargs` | none | PDF backend pipeline options as a JSON object, passed to the backend as-is. Recorded and inherited like the other ingest settings. See [docs/backends.md](backends.md). |
 | `--docx-backend` | `markitdown` | `markitdown` (default) or `python-docx`. `.docx`-only, single-process. See [docs/docx-backends.md](docx-backends.md). |
 | `--docx-outline-heading-depth` | `0` | python-docx only. The outline→heading switch. `0` (default) keeps the whole Word outline as a nested list (only the document title is `#`); `N>0` turns the top N outline levels into headings (`1` = `ilvl0` → `#`). |
@@ -93,7 +93,7 @@ On the single-process path there is no manifest; resume means the same thing as 
 
 **Run record:** `pagespeak ingest` stamps the settings it ran with (`pdf_backend`, `pdf_backend_kwargs`, `heading_hierarchy`, `force_ocr`, `page_range`, `docx_backend`, `max_pages`, …) into the `ingest_flags` block of `<outdir>/.pagespeak-run.json`, merging into an existing record. A following `pagespeak convert <outdir>` inherits them and carries the source identity forward; a `convert` of the source into the same dir refuses a `--max-pages` trial's `raw.md` instead of building the whole document from its first pages.
 
-**Setting mismatch:** each chunk in the manifest records the backend and the settings that read it (`force_ocr`, the backend kwargs, `heading_hierarchy` under Docling, and `page_box_clip` under Marker, so a chunk read before Marker's text was clipped to its page is not mixed with clipped ones). Resuming with another backend or other settings refuses with a message naming each difference, instead of mixing chunks read two ways. Pass `--force` to re-run all chunks from scratch.
+**Setting mismatch:** each chunk in the manifest records the backend and the settings that read it (`force_ocr`, the backend kwargs, `heading_hierarchy` under Docling, and `page_box_clip` under Marker, so a chunk read before Marker's text was clipped to its page is not mixed with clipped ones). Resuming with another backend or other settings refuses with a message naming each difference, instead of mixing chunks read two ways. Chunks read with Marker resume with `--pdf-backend marker`, and Docling chunks read without heading levels with `--no-heading-hierarchy`; `--force` re-runs all chunks from scratch.
 
 ### Partial ingest
 
@@ -159,7 +159,7 @@ Manifest writes are atomic (`os.replace` after writing to a temp file) so a cras
 
 | Execution | Bottleneck | Scaling |
 |---|---|---|
-| Single-process | CPU/RAM | Single Marker call; no concurrency. |
-| Chunked (`--workers N`, `anthropic`/`claude_code`) | CPU/GPU + RAM per worker | Each worker reloads ~2GB of torch + surya state. On a 16GB Mac, 3–4 workers is the sweet spot. Cap at `min(cpu_count, free_ram_gb // 2)`. |
+| Single-process | CPU/RAM | Single backend call; no concurrency. |
+| Chunked (`--workers N`, `anthropic`/`claude_code`) | CPU/GPU + RAM per worker | Each worker reloads its models (Marker: ~2GB of torch + surya state). On a 16GB Mac, 3–4 workers is the sweet spot. Cap at `min(cpu_count, free_ram_gb // 2)`. |
 
 Vision-pass concurrency is a Phase 3 concern (`--vision-concurrency`), not an ingest flag. See [usage.md](usage.md).

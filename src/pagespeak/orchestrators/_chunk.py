@@ -1,7 +1,7 @@
-"""Chunk phase: parallel Marker conversion of page-range slices.
+"""Chunk phase: parallel conversion of page-range slices.
 
-Splits a PDF into N-page chunks, runs each through Marker in a separate
-process (Marker isn't thread-safe and the torch+surya model load is per-
+Splits a PDF into N-page chunks, runs each through the PDF backend in a
+separate process (Marker isn't thread-safe and the model load is per-
 process), and records each chunk's output in the manifest. Resume on
 re-invocation: chunks marked `completed` are skipped.
 
@@ -36,13 +36,12 @@ logger = get_logger(__name__)
 
 
 def count_pages(pdf_path: Path) -> int:
-    """Count pages in a PDF using pypdfium2 (already a Marker dep)."""
+    """Count pages in a PDF using pypdfium2."""
     try:
         import pypdfium2 as pdfium
     except ImportError as e:
         raise ImportError(
-            "Page counting requires pypdfium2 (a Marker dep). "
-            "Install with: pip install pagespeak[pdf]"
+            "Page counting requires pypdfium2. Install with: pip install pagespeak[pdf]"
         ) from e
     pdf = pdfium.PdfDocument(str(pdf_path))
     try:
@@ -112,9 +111,14 @@ def _refuse_other_chunk_settings(
         {c.pdf_backend for c in completed if c.pdf_backend and c.pdf_backend != pdf_backend}
     )
     if other_backends:
+        resume = (
+            f"Pass --pdf-backend {other_backends[0]} to resume them. Otherwise: "
+            if len(other_backends) == 1
+            else ""
+        )
         raise ValueError(
             f"Output dir {out} has chunks completed with backend(s) {other_backends}; "
-            f"cannot resume with pdf_backend={pdf_backend!r}. {_START_OVER}"
+            f"cannot resume with pdf_backend={pdf_backend!r}. {resume}{_START_OVER}"
         )
     for c in completed:
         if c.settings == settings:
@@ -154,7 +158,7 @@ def _run_one_chunk(
     device: str | None,
     force_ocr: bool,
     pdf_backend: PdfBackendName = DEFAULT_PDF_BACKEND,
-    heading_hierarchy: bool = False,
+    heading_hierarchy: bool = True,
     backend_kwargs: dict[str, Any] | None = None,
 ) -> _ChunkResult:
     """Convert one page-range slice. Runs in a worker process.
@@ -251,10 +255,10 @@ def chunk(
     force: bool = False,
     max_pages: int | None = None,
     pdf_backend: PdfBackendName = DEFAULT_PDF_BACKEND,
-    heading_hierarchy: bool = False,
+    heading_hierarchy: bool = True,
     pdf_backend_kwargs: dict[str, Any] | None = None,
 ) -> Manifest:
-    """Run the chunk phase: parallel Marker conversion of page-range slices.
+    """Run the chunk phase: parallel conversion of page-range slices.
 
     Args:
         input_path: Source PDF.

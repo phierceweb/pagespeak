@@ -67,7 +67,7 @@ def _run_marker(path: Path, config: dict[str, object]) -> tuple[str, dict[str, A
         from marker.output import text_from_rendered
     except ImportError as e:
         raise ImportError(
-            "PDF support requires marker-pdf. Install with: pip install pagespeak[pdf]"
+            "The Marker PDF backend requires marker-pdf. Install with: pip install pagespeak[pdf-marker]"
         ) from e
 
     from ._marker_ignoretext import marker_processor_list

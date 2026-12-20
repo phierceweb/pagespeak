@@ -10,12 +10,12 @@
                        ┌──────────────────────────▼───────────────────────────┐
                        │  Ingest phase (_ingest.py + _convert_source.py)      │
                        │  Format dispatch:                                    │
-                       │    PDF_SUFFIXES  → _pdf_dispatch (Marker or Docling) │
+                       │    PDF_SUFFIXES  → _pdf_dispatch (Docling or Marker) │
                        │    MARKITDOWN_SUFFIXES → _docx (MarkItDown)          │
                        │    MARKDOWN_SUFFIXES → _markdown (verbatim)          │
                        │                                                      │
                        │  workers=1 (default): single-process backend call    │
-                       │  workers>1 (PDF only): ProcessPool of Marker workers  │
+                       │  workers>1 (PDF only): ProcessPool of reader workers │
                        │    ↳ per-chunk page-range prefix on image basenames  │
                        │    ↳ page-anchor ID absolutization across chunks     │
                        │    ↳ concat all chunks into <stem>.raw.md            │
@@ -253,7 +253,7 @@ Versioned LLM-facing prompts: each YAML (`diagram.yaml`, `heading_normalize.yaml
 | `orchestrators/_ingest.py` | `ingest()` — unified backend phase. `workers=1` runs single-process; `workers>1` runs `_chunk.py` workers then concatenates. A QTI export is rejected here (it fans out per exam — use `convert`). Writes `<stem>.raw.md` + `images/`, and stamps its ingest flags into `.pagespeak-run.json` (merged into an existing record). | yes (delegates to `backends._pdf_dispatch` per chunk) |
 | `orchestrators/_ingest_chunks.py` | `assemble_chunks()` — a chunked ingest's completed chunks concatenated into `<stem>.raw.md` + a flat `images/`; `PartialIngestError` and `assert_ingest_complete()`, which refuses to build a document from an ingest that left chunks unfinished. | — |
 | `orchestrators/_convert_source.py` | `convert_source()` — the format → backend dispatch shared by `ingest()` and the ingest phase. Canonical `PDF_SUFFIXES` / `MARKITDOWN_SUFFIXES` / `MARKDOWN_SUFFIXES` format-suffix sets live here. | yes (backends imported lazily per format) |
-| `orchestrators/_chunk.py` | `chunk()` — ProcessPoolExecutor of Marker workers, page-range slicing, max-pages cap, resume via manifest. Used internally by `_ingest.py` when `workers>1`. Per-chunk output rewriting lives in `services/_chunk_rewrite.py`. | yes |
+| `orchestrators/_chunk.py` | `chunk()` — ProcessPoolExecutor of reader workers, page-range slicing, max-pages cap, resume via manifest. Used internally by `_ingest.py` when `workers>1`. Per-chunk output rewriting lives in `services/_chunk_rewrite.py`. | yes |
 | `orchestrators/_chunk_sizing.py` | `resolve_chunk_pages()` / `resolve_workers()` / `resolve_cli_workers()` — pages per chunk and worker count (explicit value > `PAGESPEAK_CHUNK_PAGES` / `PAGESPEAK_WORKERS` > default), and whether the CLI chunks at all. | — |
 
 ### `cli/`
@@ -267,6 +267,7 @@ Versioned LLM-facing prompts: each YAML (`diagram.yaml`, `heading_normalize.yaml
 | `cli/_convert_options_run.py` | `convert`'s option declarations for what the run does: vision, normalize, splitting, provenance, inheritance, re-runs and phases, workers. | — |
 | `cli/_convert_report.py` | What `convert` echoes after a run — the master path plus format/image/diagram/section counts, or the per-quiz summary for a QTI export, or the checkpoint notice for an early `--stop-after`. | — |
 | `cli/_inherit.py` | Run-record flag inheritance for `convert` — output-shaping flags not passed explicitly default to the dir's `.pagespeak-run.json` `resolved_flags`; `--no-inherit` disables. Engine/spend flags never inherit. | — |
+| `cli/_manifest_seed.py` | First-conversion defaults for `convert` from a pagespring `manifest.json` beside the input: `provenance` on and `source_label` from its `title`, only while the output dir has no run record. Typed flags and an explicit `--preset` win; `--no-inherit` disables. | — |
 | `cli/_help_text.py` | Help strings derived from live config rather than restated — `--normalize-headings-model` names each mode's routed model, so the text cannot drift from `model_router.yaml`. Falls back to a claim-free sentence when the config is unreadable. | — |
 | `cli/_ingest.py` | `ingest` subcommand — backend phase only (`--workers` flag for chunked-parallel PDF). | — |
 | `cli/_invalidate.py` | `invalidate` subcommand — bust caches at a stage (plus downstream structural files) without re-running. | — |
@@ -314,7 +315,7 @@ Lazy imports matter: a consumer that only ever processes DOCX never pays the cos
 
 ## Data flow
 
-1. **Ingest phase** (`orchestrators/_ingest.py`) reads the file extension — canonical suffix sets `PDF_SUFFIXES`, `MARKITDOWN_SUFFIXES`, and `MARKDOWN_SUFFIXES` live in `_convert_source.py` — and routes to `backends/_pdf_dispatch.py` (Marker or Docling), `backends/_docx.py` (MarkItDown), or `backends/_markdown.py` (verbatim passthrough for `.md`/`.markdown`). Unknown extensions raise `ValueError`. With `workers=1` (default), a single backend call processes the full document. With `workers>1` (PDF only), a `ProcessPoolExecutor` runs Marker on N-page chunks in parallel; `_chunk_rewrite.py` prefixes each chunk's image basenames with the page-range and absolutizes page-anchor IDs before concatenation. Either way the phase concludes by writing `<stem>.raw.md` + `images/` as a checkpoint.
+1. **Ingest phase** (`orchestrators/_ingest.py`) reads the file extension — canonical suffix sets `PDF_SUFFIXES`, `MARKITDOWN_SUFFIXES`, and `MARKDOWN_SUFFIXES` live in `_convert_source.py` — and routes to `backends/_pdf_dispatch.py` (Docling by default, or Marker), `backends/_docx.py` (MarkItDown), or `backends/_markdown.py` (verbatim passthrough for `.md`/`.markdown`). Unknown extensions raise `ValueError`. With `workers=1` (default), a single backend call processes the full document. With `workers>1` (PDF only), a `ProcessPoolExecutor` runs the reader on N-page chunks in parallel; `_chunk_rewrite.py` prefixes each chunk's image basenames with the page-range and absolutizes page-anchor IDs before concatenation. Either way the phase concludes by writing `<stem>.raw.md` + `images/` as a checkpoint.
 2. **MarkItDown side-effect.** For office zip formats (DOCX/PPTX/XLSX), `_docx.py` extracts everything under `word/media/`, `ppt/media/`, or `xl/media/` into `output_dir/images/`. For EPUB it pulls embedded images out of the zip by extension; for HTML (where images are remote `<img>` URLs) it downloads each one via `_remote_images.py` and retargets the ref to `images/<name>` — both so the vision pass has local files to process. Local sibling refs (a saved-webpage bundle's `images/` dir next to the source) are copied into `output_dir/images/` by `_local_images.py` at the end of ingest (and again idempotently at cleanup for resume paths). If MarkItDown's markdown lacks image refs but images were extracted, an "Extracted Images" section is appended so the diagram pass has anchors.
 3. **Phase pipeline — sequential, deterministic.** `to_markdown()` builds a `PipelineContext` and calls `pw_core.pipeline.sequencer.run_pipeline()` over the ordered `Phase` list from `orchestrators/_phases.build_phases()` (resume freshness is injected as a `skip_fresh` closure over each phase's `is_fresh`). Each phase reads its input checkpoint and writes its output checkpoint, so the sequencer can run any contiguous slice — `--from <phase>` (begin there, hydrating from the on-disk checkpoint), `--stop-after <phase>` (halt after), `--from X --stop-after X` (exactly one phase). The default run executes every phase in this order, which preserves correctness:
    - **Cleanup** (`services/_cleanup.py`) — begins with an outline reconstruction pre-pass (`services/_outline.promote_outline`) that converts Word multilevel-list indentation to heading/list structure; then per-line normalizations; numbered headings run through `_heading_sanity.demote_prose_heading` to undo wrong promotions. Snapshot to `<stem>.cleaned.md`.
@@ -332,7 +333,7 @@ The cache layers and re-test ergonomics around these stages are documented in [c
 
 ## Why two format backends
 
-Marker is purpose-built for PDF and produces dramatically better output on technical documents than anything else open-source. MarkItDown is purpose-built for "give the LLM something readable" across the office formats and the misc bag (CSV/JSON/XML/EPUB/HTML). Using each for what it's strongest at means we don't compromise on either path.
+Docling and Marker are purpose-built for PDF (Docling is the default; [backends.md](backends.md) says when to pick Marker). MarkItDown is purpose-built for "give the LLM something readable" across the office formats and the misc bag (CSV/JSON/XML/EPUB/HTML). Using each for what it's strongest at means we don't compromise on either path.
 
 The cost is a single dispatch-by-extension function. That's it.
 
@@ -342,9 +343,9 @@ The cost is a single dispatch-by-extension function. That's it.
 
 `workers>1` buys three things for very large PDFs (~500+ pages):
 
-- **Resume across crashes.** Each chunk's Marker output is a checkpoint.
-- **Parallel Marker workers.** `ProcessPoolExecutor`, up to N workers.
-- **Separation of backend and Phase 3.** Run Marker once; iterate on cleanup / normalize / split many times against the same `<stem>.raw.md`.
+- **Resume across crashes.** Each chunk's output is a checkpoint.
+- **Parallel workers.** `ProcessPoolExecutor`, up to N workers.
+- **Separation of backend and Phase 3.** Run the reader once; iterate on cleanup / normalize / split many times against the same `<stem>.raw.md`.
 
 The trade-off — chunking flattens Marker's heading hierarchy because Marker decides depth from local font statistics that don't agree across chunks — is documented in [ingest.md](ingest.md).
 

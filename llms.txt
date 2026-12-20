@@ -2,7 +2,7 @@
 
 > Convert PDF, Word, PowerPoint, Excel, HTML, and quiz-export documents into retrieval-ready markdown — one document or a whole corpus, with extracted diagrams turned into embedded Mermaid. Existing converters (Marker, Docling, MarkItDown) extract; pagespeak mechanically repairs the heading corruptions each one produces, can blend backends (splicing Docling's cleaner tables into Marker output), optionally sends the cleaned result to a large-context LLM for meaning-based structure repair, then runs a final deterministic pass before splitting into per-section files. The goal is markdown clean enough that an LLM can query across a whole corpus and know where any one chunk sits — in its own document and relative to the rest of the collection. Also converts Canvas QTI and Top Hat quiz exports into per-question answer-key documents with provenance frontmatter, and reads a PDF book from its text layer through a per-document profile when the model-based backends get its structure wrong. `pagespeak verify` gives each converted document a PASS/FAIL verdict against its source, and `deliver` hands off only documents that pass.
 
-Published to PyPI as `pagespeak` (Python 3.12+). Standalone rather than part of pw-core because Marker pulls torch + surya. The URLs below render `main`, the development line. Current release and history: see the changelog.
+Published to PyPI as `pagespeak` (Python 3.12+). Standalone rather than part of pw-core because the PDF readers pull torch. PDFs are read with Docling by default (`pagespeak[pdf]`) or Marker (`--pdf-backend marker`, `pagespeak[pdf-marker]`). The URLs below render `main`, the development line. Current release and history: see the changelog.
 
 ## Start here
 
@@ -30,12 +30,12 @@ Published to PyPI as `pagespeak` (Python 3.12+). Standalone rather than part of 
 ## Guides
 
 - [ingest command](https://raw.githubusercontent.com/phierceweb/pagespeak/main/docs/ingest.md): unified backend phase, chunked-parallel workers, resume, manifest v3
-- [PDF backends](https://raw.githubusercontent.com/phierceweb/pagespeak/main/docs/backends.md): Marker vs Docling, `pdf_backend_kwargs`, resume safety
+- [PDF backends](https://raw.githubusercontent.com/phierceweb/pagespeak/main/docs/backends.md): Docling (default) vs Marker, when to pick Marker, `pdf_backend_kwargs`, resume safety
 - [DOCX backends](https://raw.githubusercontent.com/phierceweb/pagespeak/main/docs/docx-backends.md): structure-faithful python-docx reader vs MarkItDown
 - [Diagrams](https://raw.githubusercontent.com/phierceweb/pagespeak/main/docs/diagrams.md): how the vision pass works; prompt versioning
 - [Normalize headings](https://raw.githubusercontent.com/phierceweb/pagespeak/main/docs/normalize-headings.md): LLM heading-renormalization; cache invalidation
 - [Cleanup](https://raw.githubusercontent.com/phierceweb/pagespeak/main/docs/cleanup.md): cleanup levels (off / basic / aggressive)
-- [Caching](https://raw.githubusercontent.com/phierceweb/pagespeak/main/docs/caching.md): cache layers, `--rerun-from`, `invalidate`, resume-from-cleaned
+- [Caching](https://raw.githubusercontent.com/phierceweb/pagespeak/main/docs/caching.md): cache layers, `--rerun-from`, `invalidate`, resume-from-cleaned, re-run flag inheritance, first-conversion defaults from a pagespring manifest
 - [Presets](https://raw.githubusercontent.com/phierceweb/pagespeak/main/docs/presets.md): config presets + `.pagespeak-run.json` schema
 - [Audit](https://raw.githubusercontent.com/phierceweb/pagespeak/main/docs/audit.md): output-defect detection over converted markdown ($0, no LLM)
 - [Verify](https://raw.githubusercontent.com/phierceweb/pagespeak/main/docs/verify.md): PASS/FAIL per converted document — pictures, captions, sections, printed titles against the source PDF, and every body line of five words or more and every drawing where the build wrote a source map; the delivery gate; and `pagespeak pictures`, a contact sheet and silent-label list to settle pictures before captions are paid for ($0, no LLM)

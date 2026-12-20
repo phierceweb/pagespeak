@@ -367,12 +367,13 @@ def test_explicit_decoration_option_beats_the_run_record(
 
 def test_convert_help_names_the_extras() -> None:
     """Rich prints the bracketed extras instead of reading them as markup tags."""
-    # Wide enough that Rich doesn't truncate a long word to `pagespeak[pdf-docl…`.
+    # Wide enough that Rich doesn't truncate a long word to `pagespeak[pdf-mar…`.
     result = runner.invoke(app, ["convert", "--help"], env={"COLUMNS": "200"})
     assert result.exit_code == 0
     output = re.sub(r"\x1b\[[0-9;]*m", "", result.output)
     for text in (
-        "pagespeak[pdf-docling]",
+        "pagespeak[pdf]",
+        "pagespeak[pdf-marker]",
         "pagespeak[tophat]",
         "pagespeak[docx-structured]",
         "[label](#page-X-Y)",

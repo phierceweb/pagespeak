@@ -66,7 +66,7 @@ def to_markdown(
     decoration_hamming_distance: int | None = None,
     pdf_backend: PdfBackendName = DEFAULT_PDF_BACKEND,
     pdf_backend_kwargs: dict[str, Any] | None = None,
-    heading_hierarchy: bool = False,
+    heading_hierarchy: bool = True,
     repair_tables: bool = False,
     docx_backend: DocxBackendName = DEFAULT_DOCX_BACKEND,
     docx_outline_heading_depth: int = 0,
@@ -135,9 +135,9 @@ def to_markdown(
         regenerate_toc: Rebuild `## Table of Contents` from real headings (default True).
         decoration_threshold: Page-header/footer decoration cutoff (5; `0` off).
         decoration_hamming_distance: Phash grouping distance (default 12).
-        pdf_backend: `"marker"` (default) or `"docling"` (needs
-            `pagespeak[pdf-docling]`; pair with `heading_hierarchy`). See
-            `docs/backends.md`.
+        pdf_backend: `"docling"` (default, `pagespeak[pdf]`) or `"marker"`
+            (`pagespeak[pdf-marker]`); `heading_hierarchy` reaches Docling
+            only. See `docs/backends.md`.
         pdf_backend_kwargs: Backend-specific pipeline options.
         docx_backend: DOCX backend selection.
         docx_outline_heading_depth: Outline depth promoted to headings (0=off).

@@ -329,6 +329,15 @@ def test_run_with_another_pdf_reader_re_reads_the_document(monkeypatch, tmp_path
     assert _queued_options()["rerun_from"] == "ingest"
 
 
+def test_run_with_no_reader_chosen_keeps_a_marker_read(monkeypatch, tmp_path):
+    client, conv = _client(monkeypatch, tmp_path)
+    _read_before(conv, {"pdf_backend": "marker"})
+    r = client.post("/api/run/doc", data={"diagrams": "false", "pdf_backend": ""})
+    assert r.status_code == 200
+    options = _queued_options()
+    assert (options["pdf_backend"], options["rerun_from"]) == (None, None)
+
+
 def test_run_re_reads_docling_output_without_a_hierarchy(monkeypatch, tmp_path):
     """The console's docling always adds --heading-hierarchy."""
     client, conv = _client(monkeypatch, tmp_path)

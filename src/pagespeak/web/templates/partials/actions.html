@@ -60,10 +60,10 @@
       </div>
       <div data-phases="full ingest" class="flex flex-col gap-0.5">
         <span class="flex items-center gap-1.5 font-medium">PDF reader
-          <span class="tip" tabindex="0"><span class="tip-icon">i</span><span class="tip-box">Which engine reads PDF files. <span class="mono">marker</span> is the default and the better choice for code, math and scanned pages. <span class="mono">docling</span> takes heading levels from the PDF's bookmarks and reads tables more cleanly. Left on default, a document converted before keeps the reader it used; choosing another reads the document again. Only matters for PDFs.</span></span>
+          <span class="tip" tabindex="0"><span class="tip-icon">i</span><span class="tip-box">Which engine reads PDF files. <span class="mono">docling</span> is the default: it takes heading levels from the PDF's bookmarks and reads tables more cleanly. <span class="mono">marker</span> is the better choice for code, math and scanned pages, and for a document docling loses text on. Left on default, a document converted before keeps the reader it used; choosing another reads the document again. Only matters for PDFs.</span></span>
         </span>
         <select name="pdf_backend" class="border rounded p-1">
-          <option value="">default (marker, or the reader used last time)</option><option value="docling">docling — levels from bookmarks, cleaner tables</option>
+          <option value="">default (docling, or the reader used last time)</option><option value="docling">docling — levels from bookmarks, cleaner tables</option><option value="marker">marker — code, math, scanned pages</option>
         </select>
       </div>
 

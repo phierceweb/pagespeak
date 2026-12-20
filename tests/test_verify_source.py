@@ -249,6 +249,22 @@ def test_without_a_pdf_the_checks_say_why(tmp_path: Path) -> None:
     assert all(r.skipped and "no source PDF" in r.skipped for r in results)
 
 
+def test_without_pypdfium2_the_checks_name_the_extras_that_carry_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pdf = _pdf(tmp_path / "in" / "book.pdf")
+    doc = _doc(tmp_path / "out" / "book", "# A\n", {"file": "book.pdf", "sha256": file_sha256(pdf)})
+    located = locate_pdf(doc, None, tmp_path / "in")
+
+    def _missing(*_args: object, **_kwargs: object) -> object:
+        raise ImportError("No module named 'pypdfium2'")
+
+    monkeypatch.setattr("pagespeak.services._verify_source.page_count", _missing)
+    monkeypatch.setattr("pagespeak.services._verify_source.read_pages", _missing)
+    reasons = {r.skipped for r in source_checks(doc, None, located)}
+    assert reasons == {"needs pypdfium2 (the pdf, pdf-marker, tophat or layout extra)"}
+
+
 def test_line_and_picture_checks_need_a_source_map(tmp_path: Path) -> None:
     pdf = _pdf(tmp_path / "in" / "book.pdf")
     doc = _doc(tmp_path / "out" / "book", "# A\n", {"file": "book.pdf", "sha256": file_sha256(pdf)})

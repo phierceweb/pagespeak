@@ -6,12 +6,12 @@ The backend phase. Turns a source document into raw markdown plus extracted imag
 
 1. Detects the format from the file extension.
 2. Routes to a backend:
-   - PDF → Marker (default) or Docling (`pdf_backend="docling"`).
+   - PDF → Docling (default) or Marker (`pdf_backend="marker"`).
    - `.docx` → MarkItDown (default) or python-docx (`docx_backend="python-docx"`).
    - Other office / HTML / CSV / EPUB / etc. → MarkItDown.
 3. Writes `<stem>.raw.md` and extracts every embedded image into `images/`.
 
-With `workers=1` (default) a single backend call processes the whole document. With `workers>1` (PDF only) a `ProcessPoolExecutor` runs Marker on page-range chunks in parallel; each chunk's image basenames are page-range prefixed and page-anchor IDs are absolutized before the chunks are concatenated into one `<stem>.raw.md`.
+With `workers=1` (default) a single backend call processes the whole document. With `workers>1` (PDF only) a `ProcessPoolExecutor` runs the reader on page-range chunks in parallel; each chunk's image basenames are page-range prefixed and page-anchor IDs are absolutized before the chunks are concatenated into one `<stem>.raw.md`.
 
 ## When it runs
 
@@ -41,7 +41,7 @@ The original document (`path`).
 
 ## Re-running just this stage
 
-`--rerun-from ingest` / `pagespeak invalidate <outdir> ingest` deletes `<stem>.raw.md`, `images/`, `chunks/`, `manifest.json`, **and every downstream checkpoint** — a full re-run. This re-invokes Marker/Docling/ MarkItDown, which on a large PDF is the multi-hour cost; reach for it only when the backend output itself is wrong. It reads the source document again, so give `convert` the source: `pagespeak convert <source> -o <outdir> --rerun-from ingest`. Given an output folder instead, `convert` refuses before deleting anything. Given that folder's own `<stem>.raw.md` as the document, it refuses the same way.
+`--rerun-from ingest` / `pagespeak invalidate <outdir> ingest` deletes `<stem>.raw.md`, `images/`, `chunks/`, `manifest.json`, **and every downstream checkpoint** — a full re-run. This re-invokes Docling/Marker/MarkItDown, which on a large PDF is the multi-hour cost; reach for it only when the backend output itself is wrong. It reads the source document again, so give `convert` the source: `pagespeak convert <source> -o <outdir> --rerun-from ingest`. Given an output folder instead, `convert` refuses before deleting anything. Given that folder's own `<stem>.raw.md` as the document, it refuses the same way.
 
 ## Deep dive
 

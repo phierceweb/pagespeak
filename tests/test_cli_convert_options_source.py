@@ -18,11 +18,11 @@ OPTIONS = {
     "HTML_BASE_URL": ("html_base_url", ("--html-base-url",), None),
     "CLEANUP": ("cleanup", ("--cleanup",), "basic"),
     "CROSS_REFS": ("cross_refs", ("--cross-refs",), "keep"),
-    "PDF_BACKEND": ("pdf_backend", ("--pdf-backend",), "marker"),
+    "PDF_BACKEND": ("pdf_backend", ("--pdf-backend",), "docling"),
     "HEADING_HIERARCHY": (
         "heading_hierarchy",
         ("--heading-hierarchy/--no-heading-hierarchy",),
-        False,
+        True,
     ),
     "PDF_BACKEND_KWARGS": ("pdf_backend_kwargs", ("--pdf-backend-kwargs",), None),
     "DECORATION_THRESHOLD": ("decoration_threshold", ("--decoration-threshold",), None),

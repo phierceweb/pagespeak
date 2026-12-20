@@ -28,7 +28,7 @@ bin/run convert "<file>.pdf" -o conversions/out/<slug> \
 And set once in `.env`:
 
 ```
-PAGESPEAK_DEFAULT_DEVICE=cpu             # avoid Marker/surya MPS crash on Apple Silicon
+PAGESPEAK_DEFAULT_DEVICE=cpu             # when reading with Marker: avoids the surya MPS crash on Apple Silicon
 PAGESPEAK_CLAUDE_CODE_TIMEOUT_S=1800     # default; bump only if very large llm_full payloads time out
 ```
 
@@ -80,9 +80,9 @@ Some manual-aggregator sites wrap every download with a nav page at the head (a 
 
 For a large manual at `len(pdf) >= ~300`, the diagram-extraction quota becomes prohibitive (at a typical ~1–2 images/page, a 1,000+-page manual can be thousands of vision calls).
 
-**Do** switch to the big-doc recipe: `--workers N --device cpu --no-diagrams`. UI screenshots are not captured, but for *text* RAG of a large manual, the prose (menus, specs, procedures) is the value — screenshots add little.
+**Do** switch to the big-doc recipe: `--no-diagrams`, and under Marker `--workers N --device cpu` as well (Docling usually reads a document this size single-process; see [backends.md](backends.md#speed)). UI screenshots are not captured, but for *text* RAG of a large manual, the prose (menus, specs, procedures) is the value — screenshots add little.
 
-**Do not** drop `--device cpu`. `--workers` alone does not avoid the Marker/surya MPS crash — each chunk worker still runs surya and any chunk hitting a bad page still dies, producing a doc with holes.
+**Do not** drop `--device cpu` under Marker. `--workers` alone does not avoid the Marker/surya MPS crash — each chunk worker still runs surya and any chunk hitting a bad page still dies, producing a doc with holes.
 
 ---
 
@@ -90,30 +90,25 @@ For a large manual at `len(pdf) >= ~300`, the diagram-extraction quota becomes p
 
 Each deviation has a real cost. Apply only when the trigger fires.
 
-### Use Docling instead of Marker when Marker drops spec-table values
+### Use Marker instead of Docling when Docling loses text or the PDF is code, formulas or scans
 
-Trigger: Marker's spec table comes out with blank cells, especially for the bottom rows (e.g. the final physical-spec rows). Symptom is *silent data loss* — the table renders but the values are missing.
+A PDF is read with Docling unless `--pdf-backend` names another reader. Docling takes heading levels from the PDF's bookmark outline, then section numbering, then font style, and reads side-by-side spec tables correctly.
 
-Mechanism: the source PDF has the spec table laid out beside a second column of text (e.g. a specifications-and-notes prose column); Marker merges the two columns and the spec values fall into the wrong cell or get dropped.
+Triggers for `--pdf-backend marker` (install `pagespeak[pdf-marker]`):
 
-**Do** re-run from the source with `--pdf-backend docling --heading-hierarchy --rerun-from ingest --normalize-headings-mode llm_full`. Docling reads side-by-side tables correctly; without `--heading-hierarchy` every heading comes back at one level.
+- **Body text is missing.** Docling files prose set inside a figure region (plugin-UI screenshots, print-format brochures) with the picture, and the text never reaches the markdown. `pagespeak audit <out> --text-coverage` flags it; run it on the first document of a new vendor or class ([audit.md](audit.md)).
+- **Code, formulas or scanned pages.** Docling collapses a multi-line code block to one line and writes formulas as glyph codes; Marker keeps code blocks and emits LaTeX (see the [backend table](backends.md#when-to-pick-which)).
+- **Pages cut from two-page spreads, or a section title printed atop every page.** The page-box clip and the repeated-text remover are Marker-only ([backends.md](backends.md#marker)).
+- **Non-contiguous page ranges.** Docling collapses them to one span.
 
-**Trade-offs of Docling:**
+**What to expect from Docling:**
 - OCR introduces spacing / ligature noise in body text (`fi nish`, `eff ected`, doubled spaces).
-- Docling tends to promote repeating page-band / header decorations (a logo strip or running header on every page) into `##` headings.
-- Marker handles these correctly via the cleanup stage's `demoted_recurring_scaffold`; Docling does not.
+- Docling tends to promote repeating page-band / header decorations (a logo strip or running header on every page) into `##` headings; on Marker output the cleanup stage's `demoted_recurring_scaffold` handles these.
+- On section numbering alone (no outline), Docling 2.115 can invert bare-integer chapter numbering and Docling 2.155 did not in the PDFs measured; after pagespeak's cleanup, no section sat above its chapter on either version. Check the output before adopting either backend for a document class.
 
-On a PDF with a bookmark outline, Docling with `--heading-hierarchy` also recovers the heading tree more faithfully than Marker — see the next section. It is still the wrong reader for code-bearing, formula-heavy or scanned PDFs.
+**What to expect from Marker:** a spec table laid out beside a second column of text can come out with blank cells (the values fall into the wrong cell or are dropped, silently), and heading levels are guessed from font sizes.
 
-### Use Docling with `--heading-hierarchy` when the PDF has a bookmark outline
-
-Trigger: the pre-ingest peek finds a bookmark outline at least two levels deep (`pypdfium2`: `PdfDocument.get_toc()`, deepest `bm.level` ≥ 1).
-
-**Do** convert with `--pdf-backend docling --heading-hierarchy`. Docling takes heading levels from the outline instead of guessing them from font sizes, on Docling 2.115 and 2.155 alike. See [backends.md](backends.md).
-
-**Do not** use it for code-bearing, formula-heavy or scanned PDFs (see the backend table), and do not switch an existing Marker conversion that already has image descriptions without counting the cost: Docling's image crops don't match Marker's, so nearly every image is described again.
-
-On section numbering alone (no outline), Docling 2.115 can invert bare-integer chapter numbering and Docling 2.155 did not in the PDFs measured; after pagespeak's cleanup, no section sat above its chapter on either version. Check the output before adopting either backend for a document class.
+**Do not** switch the reader of a conversion that already has image descriptions without counting the cost: one reader's image crops don't match the other's, so nearly every image is described again. A re-run keeps the reader the folder's run record names; changing it takes `--pdf-backend <other> --rerun-from ingest` from the source.
 
 ### Use `--device cpu` (until you set the env var) when Marker hits the surya MPS crash
 
@@ -129,7 +124,7 @@ Covered above under [Pre-ingest classification](#pre-ingest-classification).
 
 ### Almost never use `--normalize-headings-mode heuristic`
 
-The `heuristic` mode is for textbook-style PDFs with numbered headings (`1.2`, `3.4.1`). For a manual without numbered headings, it silently skips and the doc ships with Marker's raw heading detection, which on a typical such manual produces many flat `#` headings of page furniture, callouts, and short list items. The `llm_full` rescue power on these inputs is dramatic; the cost of NOT using `llm_full` is catastrophic, not cosmetic.
+The `heuristic` mode is for textbook-style PDFs with numbered headings (`1.2`, `3.4.1`). For a manual without numbered headings, it silently skips and the doc ships with the reader's raw heading detection, which under Marker on a typical such manual produces many flat `#` headings of page furniture, callouts, and short list items. The `llm_full` rescue power on these inputs is dramatic; the cost of NOT using `llm_full` is catastrophic, not cosmetic.
 
 ---
 

@@ -6,7 +6,7 @@ Two real demonstrations of what pagespeak's repaired structure buys an LLM/RAG c
 
 **§6 — the same properties at scale.** A real, anonymized 68-manual library: a compound, cross-document question answered from the right sections of several manuals at once — the payoff the structure exists for.
 
-*Run 2026-06-16. Conversion + vision by pagespeak (vision model: Claude Haiku 4.5); the reasoning and retrieval tests in §4–§6 use Claude Opus 4.8 (`claude-opus-4-8`). Model capability is the fastest-moving variable here — read these results as a dated snapshot.*
+*Run 2026-06-16. Conversion + vision by pagespeak (vision model: Claude Haiku 4.5); the reasoning and retrieval tests in §4–§6 use Claude Opus 4.8 (`claude-opus-4-8`). Model capability is the fastest-moving variable here — read these results as a dated snapshot. The run predates Docling as pagespeak's default PDF reader: the pagespeak column starts from Marker, and the raw Docling column is Docling without heading-level inference (`--no-heading-hierarchy` today).*
 
 ## Summary
 
@@ -225,14 +225,14 @@ The reduction tracks the manual's size — largest exactly where it matters, on 
 
 ## Reproduce it
 
-Needs `pagespeak[pdf,pdf-docling]` and a vision backend (the default `claude_code` is $0). Download the source PDF from <https://openstax.org/details/books/anatomy-and-physiology> first.
+Needs `pagespeak[pdf,pdf-marker]` and a vision backend (the default `claude_code` is $0). Download the source PDF from <https://openstax.org/details/books/anatomy-and-physiology> first.
 
 ```bash
 # 1. Raw extraction, each backend (no LLM, $0). Chapter 1 = 0-based pages 16–33.
 pagespeak convert anatomy-and-physiology.pdf -o out/marker \
     --pdf-backend marker  --page-range 16-33 --device cpu --stop-after ingest
 pagespeak convert anatomy-and-physiology.pdf -o out/docling \
-    --pdf-backend docling --page-range 16-33 --device cpu --stop-after ingest
+    --pdf-backend docling --no-heading-hierarchy --page-range 16-33 --device cpu --stop-after ingest
 
 # 2. pagespeak Phase-3 on the Marker output (heading-repair + vision + split).
 #    Reuses the ingest above, so Marker doesn't run twice.

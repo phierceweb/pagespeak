@@ -10,6 +10,7 @@ Phase order (`services._rerun.RERUN_STAGES` minus the `decorations` sub-step):
 
 from __future__ import annotations
 
+import shlex
 from pathlib import Path
 
 from pw_foundation.log import get_logger
@@ -58,10 +59,26 @@ def _load_input(c: PipelineContext, checkpoint: Path | None) -> None:
     )
 
 
-def _maybe_repair_tables(c: PipelineContext, markdown: str) -> str:
+def _maybe_repair_tables(c: PipelineContext, markdown: str, *, reused: bool = False) -> str:
     """Opt-in (`--repair-tables`) ingest sub-step: replace `<br>`-collapsed
-    mega-cells with Docling's grid for the same PDF page. Marker-PDF only."""
-    if not c.repair_tables or c.pdf_backend != "marker" or c.suffix not in _PDF_SUFFIXES:
+    mega-cells with Docling's grid for the same PDF page. Marker-PDF only,
+    and only on a read: a `reused` raw.md is left alone with a warning."""
+    if not c.repair_tables or c.suffix not in _PDF_SUFFIXES:
+        return markdown
+    if c.pdf_backend != "marker":
+        logger.warning(
+            "repair_tables: --repair-tables repairs Marker's tables only and this PDF was "
+            "read with %s; leaving tables as-is (read it with --pdf-backend marker to repair them)",
+            c.pdf_backend,
+        )
+        return markdown
+    if reused:
+        logger.warning(
+            "repair_tables: %s was reused, so --repair-tables did not run (it runs when the "
+            "PDF is read); `pagespeak repair-tables %s` repairs a folder already converted",
+            c.raw_md_path.name if c.raw_md_path else "raw.md",
+            shlex.quote(str(c.out)),
+        )
         return markdown
     from ..services._table_repair import repair_tables_in_markdown
 
@@ -70,7 +87,7 @@ def _maybe_repair_tables(c: PipelineContext, markdown: str) -> str:
     except ImportError:
         logger.warning(
             "repair_tables: collapsed table(s) found but Docling is not installed "
-            "(`pip install pagespeak[pdf-docling]`); leaving tables as-is"
+            "(`pip install pagespeak[pdf]`); leaving tables as-is"
         )
         return markdown
     if records:
@@ -146,6 +163,8 @@ class IngestPhase:
                 authoritative=result.structure_authoritative,
                 authored_headings=result.authored_headings,
             )
+        else:
+            _maybe_repair_tables(c, result.markdown, reused=True)
 
         # Stamp provenance now: a resume run resolves src to a checkpoint.
         record_hierarchy_source(

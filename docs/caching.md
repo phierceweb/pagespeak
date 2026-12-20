@@ -69,6 +69,17 @@ What inherits: the deterministic, $0, output-shaping flags — cleanup/cross-ref
 
 A missing or unreadable record inherits nothing (a warning is logged); a recorded value the CLI would reject (e.g. an unknown cleanup level) fails loudly naming the record. The record itself survives `--rerun-from` and `pagespeak invalidate` — invalidation never deletes `.pagespeak-run.json`.
 
+### First-conversion defaults from a pagespring manifest
+
+pagespring stages each document beside a `manifest.json`. When `pagespeak convert <file>` finds one in the file's folder with a `pagespring_version` key, and the output folder holds no `.pagespeak-run.json`, the run defaults `--provenance` on and `--source-label` to the manifest's `title`. One notice line names what was taken: `defaults inherited from <folder>/manifest.json: provenance=True, source_label='…' (explicit flags win; --no-inherit for bare defaults)`.
+
+- **Only a first conversion.** An output folder that holds a run record takes nothing from the manifest, whether `convert` or `pagespeak ingest` wrote the record and whether or not it can be read.
+- **Only those two values.** No other key is read: never `--source-type`, never a flag that shapes the output. A manifest with no `title`, a blank one or one that is not text turns provenance on and leaves the label to be made from the file name.
+- **Precedence per flag:** explicit CLI flag > explicit `--preset` (it decides `provenance`) > run record > manifest > built-in default. The title is taken only when `provenance` comes out on, since a label alone turns frontmatter on: `--no-provenance`, or a preset with provenance off, takes nothing.
+- A `manifest.json` that is unreadable, not JSON, or has no `pagespring_version` key is ignored and the run goes on. `--no-inherit` turns this off together with record inheritance.
+
+CLI only, like record inheritance: `to_markdown()` reads no manifest.
+
 ### Out-of-band: `pagespeak invalidate`
 
 ```

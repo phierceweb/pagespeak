@@ -9,6 +9,7 @@ depend on, and the pipeline wiring.
 
 from __future__ import annotations
 
+import os
 import urllib.error
 from email.message import Message
 from pathlib import Path
@@ -251,6 +252,26 @@ def test_download_keeps_remote_ref_on_failure(
     # nothing partial is written.
     assert f"]({bad})" in out
     assert not (tmp_path / "images" / "forbidden.png").exists()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads a folder whatever its mode")
+def test_download_keeps_remote_ref_when_images_dir_is_unreadable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = "https://x.com/images/a.png"
+    md = f"![a]({url})\n"
+    _patch_fetcher(monkeypatch, {url: _PNG})
+    images = tmp_path / "images"
+    images.mkdir()
+    images.chmod(0)
+    try:
+        out, saved = download_remote_images(md, tmp_path)
+    finally:
+        images.chmod(0o700)
+
+    assert out == md
+    assert saved == []
+    assert list(images.iterdir()) == []
 
 
 def test_download_reuses_existing_file_without_fetch(

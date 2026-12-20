@@ -1,26 +1,38 @@
 # PDF backends
 
-Two general PDF backends. Pick per call via `pdf_backend="marker"` (default) or `pdf_backend="docling"`. A third, special-purpose backend — `pdf_backend="tophat"` — handles **Top Hat quiz-export PDFs** only (text-layer → per-question markdown); see [tophat-quizzes.md](tophat-quizzes.md). A fourth, `pdf_backend="layout"`, reads a book from its text layer through a per-document profile; see [layout-backend.md](layout-backend.md). The rest of this page covers the two general backends.
+Two general PDF backends. Pick per call via `pdf_backend="docling"` (default) or `pdf_backend="marker"`. A third, special-purpose backend — `pdf_backend="tophat"` — handles **Top Hat quiz-export PDFs** only (text-layer → per-question markdown); see [tophat-quizzes.md](tophat-quizzes.md). A fourth, `pdf_backend="layout"`, reads a book from its text layer through a per-document profile; see [layout-backend.md](layout-backend.md). The rest of this page covers the two general backends.
 
 ## When to pick which
 
 | Backend | Pick it for | Avoid it when |
 |---|---|---|
-| **Marker** (default) | Formula-heavy PDFs (emits LaTeX). Code-bearing PDFs (keeps multi-line code blocks). Scanned PDFs. Non-contiguous page ranges, e.g. keeping one language of a multilingual manual. | Heading hierarchy matters on a PDF with a bookmark outline — Marker guesses levels from font-size clusters, so they shift with the page range and flatten across chunks. Crashes recurrently on Apple Silicon MPS — pass `--device cpu`. Tables occasionally mangled (cell boundaries split words). |
-| **Docling** | PDFs with an embedded bookmark outline — with `--heading-hierarchy` (below) it takes levels from the outline, on Docling 2.115 and 2.155 alike. Without an outline it levels by section numbering (below). Well-formed tables. More figures extracted (~25% more on textbooks). MPS-clean on Apple Silicon, and faster than Marker on CPU. | Code-bearing PDFs: every multi-line code block collapses to one line. Formulas: glyph codes (`n01`) unless `do_formula_enrichment=True`. Scanned PDFs. Non-contiguous page ranges (collapsed to one span). Some layouts that set prose inside figure regions (plugin-UI screenshots, print-format brochures) lose body text — check coverage on a new document class. Without `--heading-hierarchy`, every heading lands at one level. |
+| **Docling** (default) | PDFs with an embedded bookmark outline — it takes heading levels from the outline (`--heading-hierarchy`, on by default, below), on Docling 2.115 and 2.155 alike. Without an outline it levels by section numbering (below). Well-formed tables. More figures extracted (~25% more on textbooks). MPS-clean on Apple Silicon, and faster than Marker on CPU. | Code-bearing PDFs: every multi-line code block collapses to one line. Formulas: glyph codes (`n01`) unless `do_formula_enrichment=True`. Scanned PDFs. Non-contiguous page ranges (collapsed to one span). Some layouts that set prose inside figure regions (plugin-UI screenshots, print-format brochures) lose body text — see [When to pick Marker](#when-to-pick-marker). With `--no-heading-hierarchy`, every heading lands at one level. |
+| **Marker** (`--pdf-backend marker`) | Formula-heavy PDFs (emits LaTeX). Code-bearing PDFs (keeps multi-line code blocks). Scanned PDFs. Non-contiguous page ranges, e.g. keeping one language of a multilingual manual. A document Docling loses body text on. | Heading hierarchy matters on a PDF with a bookmark outline — Marker guesses levels from font-size clusters, so they shift with the page range and flatten across chunks. Crashes recurrently on Apple Silicon MPS — pass `--device cpu`. Tables occasionally mangled (cell boundaries split words). |
 
-The chunked pipeline flattens Marker's hierarchy too — Marker decides heading depth from local font statistics that don't agree across chunks. The same refit also means Marker's levels change with the **page range**: converting a slice of a document and converting the whole document produce different heading levels for the same pages. See [pipeline.md](pipeline.md) for details. Use `pagespeak convert` for any doc that fits in single-shot, or use `--pdf-backend docling --heading-hierarchy`, which is fast enough on CPU to run most large documents single-process (see [Speed](#speed)).
+The chunked pipeline flattens Marker's hierarchy too — Marker decides heading depth from local font statistics that don't agree across chunks. The same refit also means Marker's levels change with the **page range**: converting a slice of a document and converting the whole document produce different heading levels for the same pages. See [pipeline.md](pipeline.md) for details. Use `pagespeak convert` for any doc that fits in single-shot, or stay on Docling, which is fast enough on CPU to run most large documents single-process (see [Speed](#speed)).
+
+### When to pick Marker
+
+Docling is the default because it reads heading levels from the document and builds cleaner tables. Pick Marker (`--pdf-backend marker`, from `pagespeak[pdf-marker]`) when:
+
+- **Docling loses body text.** On layouts that set prose inside figure regions, Docling files the prose with the picture and the text never reaches the markdown. `pagespeak audit <out> --text-coverage` compares the output with the PDF's text layer and flags a document that lost text (see [audit.md](audit.md)); run it on the first document of a new class.
+- **The PDF carries code, formulas or scanned pages** (the table above).
+- **A page is cut from a two-page spread, or a section title repeats atop every page.** The page-box clip and the repeated-text remover ([Marker](#marker), below) are Marker-only.
+
+A folder converted before keeps the reader its run record names; see [Resume safety](#resume-safety).
 
 ## `--heading-hierarchy` (Docling only)
 
-Docling can infer real heading levels instead of emitting one flat level. Three signals, in precedence order: **PDF bookmarks/ToC** → **section numbering** → **font style**. Off by default; needs `docling>=2.109`, and older versions log a warning and stay flat.
+Docling can infer real heading levels instead of emitting one flat level. Three signals, in precedence order: **PDF bookmarks/ToC** → **section numbering** → **font style**. On by default; `--no-heading-hierarchy` (`heading_hierarchy=False`) gives Docling's flat single level. Needs `docling>=2.109`; older versions log a warning and stay flat. Marker, tophat and layout ignore the flag.
 
 ```bash
-pagespeak convert manual.pdf -o ./out --pdf-backend docling --heading-hierarchy
+pagespeak convert manual.pdf -o ./out                          # Docling, levels inferred
+pagespeak convert manual.pdf -o ./out --no-heading-hierarchy   # Docling, one flat level
 ```
 
 ```python
-to_markdown("manual.pdf", pdf_backend="docling", heading_hierarchy=True)
+to_markdown("manual.pdf")                             # pdf_backend="docling", heading_hierarchy=True
+to_markdown("manual.pdf", heading_hierarchy=False)
 ```
 
 **When it helps:** documents with an embedded outline, or with `Section N.` / `N.M` numbering. With an outline, most headings that match a bookmark sit at that bookmark's level, on Docling 2.115 and 2.155 alike. On the numbered PDFs measured without an outline, once cleanup had run no section sat above its chapter on either version.
@@ -37,16 +49,18 @@ Two corrections pagespeak applies on top of Docling, and they compose:
 ## Install
 
 ```bash
-pip install pagespeak[pdf]              # Marker (default)
-pip install pagespeak[pdf-docling]      # Docling
-pip install pagespeak[pdf,pdf-docling]  # both — pick at call time
+pip install pagespeak[pdf]              # Docling (default)
+pip install pagespeak[pdf-marker]       # Marker
+pip install pagespeak[pdf,pdf-marker]   # both — pick at call time
 pip install pagespeak[tophat]           # Top Hat quiz backend (light; pypdfium2)
 pip install pagespeak[layout]           # layout backend: a book read with its profile (light; pypdfium2)
 ```
 
-Marker requires Pillow below 11, so the `pdf` extra installs Pillow 10.4. Read [SECURITY.md](../SECURITY.md#converting-untrusted-documents) before converting untrusted documents with it.
+`pagespeak[pdf-docling]` is a second name for `pagespeak[pdf]`.
 
-If you ask for a backend that isn't installed, pagespeak raises `ImportError` with the exact pip extra in the message — no debugging needed.
+Marker requires Pillow below 11, so the `pdf-marker` extra installs Pillow 10.4. Read [SECURITY.md](../SECURITY.md#converting-untrusted-documents) before converting untrusted documents with it.
+
+If you ask for a backend that isn't installed, pagespeak raises `ImportError` with the exact pip extra in the message. It never falls back to the other reader: with only Marker installed, a PDF needs `--pdf-backend marker`.
 
 ## Library API
 
@@ -57,16 +71,15 @@ from pagespeak import to_markdown, chunk
 result = to_markdown(
     "textbook.pdf",
     output_dir="./out",
-    pdf_backend="docling",            # default "marker"
-    heading_hierarchy=True,           # without it, every heading at one level
+    pdf_backend="docling",            # the default
+    heading_hierarchy=True,           # the default; False puts every heading at one level
 )
 
 # Pipeline
 mf = chunk(
     "textbook.pdf",
     output_dir="./out",
-    pdf_backend="docling",
-    heading_hierarchy=True,
+    pdf_backend="marker",
     workers=4,
     device="cpu",
 )
@@ -75,9 +88,10 @@ mf = chunk(
 ## CLI
 
 ```bash
-pagespeak convert textbook.pdf -o ./out --pdf-backend docling --heading-hierarchy
-pagespeak ingest textbook.pdf -o ./out --pdf-backend docling --heading-hierarchy --workers 4   # backend phase only, chunked-parallel
-pagespeak convert ./out                                                    # then Phase 3 on the existing raw.md
+pagespeak convert textbook.pdf -o ./out                             # Docling
+pagespeak convert textbook.pdf -o ./out --pdf-backend marker        # Marker
+pagespeak ingest textbook.pdf -o ./out --pdf-backend marker --workers 4   # backend phase only, chunked-parallel
+pagespeak convert ./out                                             # then Phase 3 on the existing raw.md
 ```
 
 ## Common surface — what's identical across backends
@@ -96,7 +110,7 @@ These args do the same thing on either backend:
 Anything past the common surface is reachable via `pdf_backend_kwargs`, a dict forwarded to the active backend's pipeline-options object. On the CLI it is `--pdf-backend-kwargs` with a JSON object, on `convert` and `ingest`:
 
 ```bash
-pagespeak convert manual.pdf -o out/manual --pdf-backend-kwargs '{"IgnoreTextProcessor_max_streak": 100000}'
+pagespeak convert manual.pdf -o out/manual --pdf-backend marker --pdf-backend-kwargs '{"IgnoreTextProcessor_max_streak": 100000}'
 ```
 
 The kwargs are part of the ingest settings: `.pagespeak-run.json` records them in `resolved_flags` and `ingest_flags`, a later `convert` into the same output dir inherits them (so `--rerun-from ingest` re-reads with them), and resuming from a `raw.md` read with other kwargs is refused. A value JSON cannot encode is recorded as its `repr`.
@@ -145,15 +159,19 @@ to_markdown(
 
 Mixing two backends in one pipeline output dir is unsafe — markdown conventions and image filenames differ subtly enough to break anchor maps at stitch time.
 
+`pagespeak convert` takes the reader from the output folder's `.pagespeak-run.json` when `--pdf-backend` is not typed, so a folder read with Marker stays on Marker ([caching.md](caching.md) § "Re-run flag inheritance"). With `--no-inherit`, or from `to_markdown()` (which does not read the record), a `raw.md` read by another reader is refused until `--rerun-from ingest` re-reads it.
+
+`pagespeak ingest` does not read the run record. Name the reader when re-ingesting a folder that was not read with the default.
+
 `pagespeak ingest --workers` (and the `chunk()` library API) records each chunk's backend in `manifest.json`. A second invocation with a different `--pdf-backend` raises:
 
 ```
-ValueError: Output dir ./out has chunks completed with backend(s) ['marker'];
-cannot resume with pdf_backend='docling'. Use --force to re-run from scratch,
-or pick a fresh output dir.
+Output dir ./out has chunks completed with backend(s) ['marker']; cannot resume
+with pdf_backend='docling'. Pass --pdf-backend marker to resume them. Otherwise:
+Re-run with `pagespeak ingest --force` (discards the chunks), or pick a fresh output dir.
 ```
 
-Use `--force` to acknowledge the choice and re-run, or pick a fresh output dir.
+Chunks an interrupted run read with Marker before Docling became the default resume with `--pdf-backend marker`.
 
 ## Speed
 
@@ -166,7 +184,7 @@ This recipe works on Docling 2.109–2.115 only (`pip show docling` prints the i
 Before 2.116, Docling OCRs every picture region that covers more than 5% of a page, even when the page has a text layer, and that OCR is most of its time on a screenshot-heavy manual. Raising the threshold to Docling's own full-page mark OCRs only pages a picture covers almost entirely (a scanned page), and skips figures and screenshots:
 
 ```bash
-bin/run convert manual.pdf -o out --pdf-backend docling --heading-hierarchy \
+bin/run convert manual.pdf -o out \
   --pdf-backend-kwargs '{"ocr_options": {"bitmap_area_threshold": 0.75}}'
 ```
 

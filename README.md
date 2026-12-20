@@ -40,9 +40,9 @@ One thing to know going in: by default the section split is **structural, not si
 
 ```bash
 pip install pagespeak                       # DOCX/PPTX/XLSX/HTML/CSV/JSON/...
-pip install pagespeak[pdf]                  # adds Marker for PDF (default)
-pip install pagespeak[pdf-docling]          # adds Docling for PDF (pair with --heading-hierarchy)
-pip install pagespeak[pdf,pdf-docling]      # both — pick at call time
+pip install pagespeak[pdf]                  # adds Docling for PDF (default)
+pip install pagespeak[pdf-marker]           # adds Marker for PDF (--pdf-backend marker)
+pip install pagespeak[pdf,pdf-marker]       # both — pick at call time
 pip install pagespeak[docx-structured]      # adds python-docx for structure-faithful DOCX
 pip install pagespeak[pdf,docx-structured]  # PDF + structure-faithful DOCX
 pip install pagespeak[tophat]               # adds the Top Hat quiz-export backend and verify's PDF checks (light; pypdfium2)
@@ -70,7 +70,7 @@ pagespeak convert manual.pdf -o ./out
 pagespeak convert report.docx -o ./out --no-diagrams
 
 # Two commands: backend phase separately, iterate Phase 3
-pagespeak ingest thick.pdf -o ./out --workers 4   # chunked-parallel Marker
+pagespeak ingest thick.pdf -o ./out --workers 4   # chunked-parallel
 pagespeak convert ./out --normalize-headings      # Phase 3 on existing raw.md
 ```
 
@@ -131,7 +131,7 @@ Vision output is best-effort. A diagram's Mermaid is a model's *reading* of the 
 
 | Format | Backend |
 |---|---|
-| `.pdf` | [Marker](https://github.com/VikParuchuri/marker) (default) or [Docling](https://github.com/DS4SD/docling) (with `--heading-hierarchy`). See [docs/backends.md](https://github.com/phierceweb/pagespeak/blob/main/docs/backends.md). |
+| `.pdf` | [Docling](https://github.com/DS4SD/docling) (default) or [Marker](https://github.com/VikParuchuri/marker) (`--pdf-backend marker`). See [docs/backends.md](https://github.com/phierceweb/pagespeak/blob/main/docs/backends.md). |
 | `.docx`, `.pptx`, `.xlsx`, `.html`, `.htm`, `.csv`, `.json`, `.xml`, `.epub` | [MarkItDown](https://github.com/microsoft/markitdown) |
 | Canvas QTI quiz export (directory or `.imscc`) | Built-in QTI backend → one markdown file per quiz with the answer key. See [docs/canvas-quizzes.md](https://github.com/phierceweb/pagespeak/blob/main/docs/canvas-quizzes.md). |
 | Top Hat quiz-export PDF | `--pdf-backend tophat` → one `## Question N` block per question, correct answer marked when revealed, embedded figures extracted + captioned. See [docs/tophat-quizzes.md](https://github.com/phierceweb/pagespeak/blob/main/docs/tophat-quizzes.md). |
@@ -153,8 +153,8 @@ The hardest part of PDF→markdown for RAG is the heading tree, because that's w
 
 | | Heading hierarchy | Tables | Figures / formulas / code |
 |---|---|---|---|
-| **Marker** (default) | levels guessed from font-size clusters — they shift with the page range and **flatten in the chunked pipeline** (per-chunk font stats disagree). MPS crash on Apple Silicon → `--device cpu` | occasionally collapses a multi-column table into one cell | formulas → LaTeX; multi-line code blocks kept |
-| **Docling** | without `--heading-hierarchy`, **every heading at one level**; with it, levels come from the PDF's bookmarks, then section numbering, then font style | well-formed, TableFormer-grade | ~25% more figures on textbooks; formulas as glyph codes unless `do_formula_enrichment`; **multi-line code blocks collapse to one line** |
+| **Docling** (default) | levels come from the PDF's bookmarks, then section numbering, then font style; with `--no-heading-hierarchy`, **every heading at one level**. Loses body text on layouts that set prose inside figure regions | well-formed, TableFormer-grade | ~25% more figures on textbooks; formulas as glyph codes unless `do_formula_enrichment`; **multi-line code blocks collapse to one line** |
+| **Marker** | levels guessed from font-size clusters — they shift with the page range and **flatten in the chunked pipeline** (per-chunk font stats disagree). MPS crash on Apple Silicon → `--device cpu` | occasionally collapses a multi-column table into one cell | formulas → LaTeX; multi-line code blocks kept |
 
 So no backend gets structure right on its own — "just use Marker" or "just use Docling" inherits that backend's specific failure. Pick the backend for its strengths and let pagespeak patch its weakness — `repair-tables`, for instance, re-reads *just* a broken table's page through Docling rather than re-converting the whole document. The full trade-off and recipes: [docs/backends.md](https://github.com/phierceweb/pagespeak/blob/main/docs/backends.md) and [docs/choosing-defaults.md](https://github.com/phierceweb/pagespeak/blob/main/docs/choosing-defaults.md).
 
@@ -172,7 +172,7 @@ So no backend gets structure right on its own — "just use Marker" or "just use
 - [docs/audit.md](https://github.com/phierceweb/pagespeak/blob/main/docs/audit.md) — `pagespeak audit`: scan converted output for conversion defects (read-only, $0)
 - [docs/verify.md](https://github.com/phierceweb/pagespeak/blob/main/docs/verify.md) — `pagespeak verify`: PASS/FAIL per converted document against its source PDF; `deliver` refuses a failing document
 - [docs/repair-tables.md](https://github.com/phierceweb/pagespeak/blob/main/docs/repair-tables.md) — `pagespeak repair-tables`: splice Docling's clean grid into Marker-collapsed tables (the fix for the audit's `collapsed_table`)
-- [docs/caching.md](https://github.com/phierceweb/pagespeak/blob/main/docs/caching.md) — cache layers, `--rerun-from`, baselines, diff
+- [docs/caching.md](https://github.com/phierceweb/pagespeak/blob/main/docs/caching.md) — cache layers, `--rerun-from`, baselines, diff, first-conversion defaults from a pagespring manifest
 - [docs/backends.md](https://github.com/phierceweb/pagespeak/blob/main/docs/backends.md) — Marker vs Docling for PDF
 - [docs/docx-backends.md](https://github.com/phierceweb/pagespeak/blob/main/docs/docx-backends.md) — MarkItDown vs python-docx for DOCX
 - [docs/ingest.md](https://github.com/phierceweb/pagespeak/blob/main/docs/ingest.md) — `pagespeak ingest`, chunked-parallel workers, resume semantics

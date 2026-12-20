@@ -42,8 +42,31 @@ def test_ingest_help_names_the_pdf_extras() -> None:
     result = runner.invoke(app, ["ingest", "--help"], env={"COLUMNS": "200"})
     assert result.exit_code == 0
     output = re.sub(r"\x1b\[[0-9;]*m", "", result.output)
-    for text in ("pagespeak[pdf-docling]", "pagespeak[tophat]", "pagespeak[docx-structured]"):
+    for text in (
+        "pagespeak[pdf]",
+        "pagespeak[pdf-marker]",
+        "pagespeak[tophat]",
+        "pagespeak[docx-structured]",
+    ):
         assert text in output, text
+    assert "pdf-docling" not in output
+
+
+def test_bare_ingest_reads_a_pdf_with_docling_and_heading_levels(tmp_path, monkeypatch) -> None:
+    from pagespeak.cli import _ingest as cli_ingest
+
+    captured: dict[str, object] = {}
+
+    def fake_ingest(input_path, **kwargs):
+        captured.update(kwargs)
+        return tmp_path / "doc.raw.md"
+
+    monkeypatch.setattr(cli_ingest, "ingest", fake_ingest)
+    pdf = tmp_path / "doc.pdf"
+    pdf.write_bytes(b"%PDF-1.4\n")
+    result = runner.invoke(app, ["ingest", str(pdf), "-o", str(tmp_path / "o")])
+    assert result.exit_code == 0, result.output
+    assert (captured["pdf_backend"], captured["heading_hierarchy"]) == ("docling", True)
 
 
 def test_ingest_invokes_orchestrator(tmp_path, monkeypatch):

@@ -31,7 +31,7 @@ It also repairs **split tables** — where Marker breaks one multi-line cell acr
 
 ## Prerequisites
 
-- Docling installed: `pip install pagespeak[pdf-docling]`.
+- Docling installed beside Marker: `pip install pagespeak[pdf]`.
 - The source PDF available. Pass it with `--source`, or `repair-tables` finds it under `conversions/in/` from the document's run record ([Finding the source PDF](#finding-the-source-pdf)). When the record confirms no PDF (the document came from another format, or the file there has other bytes), it changes nothing and exits 1, saying why.
 
 ## Finding the source PDF
@@ -49,10 +49,10 @@ Without `--source`, `repair-tables` looks for the source PDF in `conversions/in/
 **Inline, during conversion** — pass `--repair-tables` to `convert`. The splice runs as an ingest sub-step (after Marker writes `raw.md`, before cleanup), so the corrected table flows through the rest of the pipeline with no extra step. Good as a default for spec-heavy Marker PDFs, or whenever you know a document has Marker-collapsible tables:
 
 ```bash
-pagespeak convert manual.pdf -o ./out --repair-tables --preset rag-default
+pagespeak convert manual.pdf -o ./out --pdf-backend marker --repair-tables --preset rag-default
 ```
 
-It is off by default (it never runs Docling unless asked) and a no-op — with a logged warning — when Docling isn't installed or the document has no collapsed tables.
+It is off by default (it never runs Docling unless asked). It runs when the PDF is read with Marker. `convert <pdf> -o <out> --repair-tables` logs a warning and leaves the tables as they are when it reads the PDF with another reader, when it reuses the folder's earlier `raw.md` (use the standalone command below for a folder already converted), or when Docling isn't installed; a document with no collapsed tables is unchanged.
 
 **After conversion, standalone** — fix an already-converted output dir, then propagate the change (see below):
 

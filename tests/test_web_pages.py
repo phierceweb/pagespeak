@@ -133,8 +133,11 @@ def test_actions_pdf_backend_options_submit_backend_names(monkeypatch, tmp_path)
     r = client.get("/partials/actions/doc")
     select = BeautifulSoup(r.text, "html.parser").find("select", attrs={"name": "pdf_backend"})
     submitted = [opt.get("value", opt.get_text()) for opt in select.find_all("option")]
-    assert "docling" in submitted
+    assert submitted[0] == ""
+    assert {"docling", "marker"} <= set(submitted)
     assert set(submitted) <= {"", *PdfBackendName.__args__}
+    blank = select.find("option").get_text()
+    assert "docling" in blank and "marker" not in blank
 
 
 def test_detail_run_record_tab(monkeypatch, tmp_path):

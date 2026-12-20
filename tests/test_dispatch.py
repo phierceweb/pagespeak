@@ -26,7 +26,7 @@ def test_pdf_dispatches_to_marker_path(tmp_path: Path) -> None:
     f.write_bytes(b"%PDF-1.4\n")
     fake_result = IngestResult(markdown="pdf body", source_format="pdf")
     with patch("pagespeak.backends._pdf.convert_pdf", return_value=fake_result) as mock_pdf:
-        result = to_markdown(f, diagrams=False, cleanup="off")
+        result = to_markdown(f, diagrams=False, cleanup="off", pdf_backend="marker")
     mock_pdf.assert_called_once()
     assert result.markdown == "pdf body"
 
@@ -381,7 +381,7 @@ def test_pdf_device_propagates_to_convert_pdf(tmp_path: Path) -> None:
     f.write_bytes(b"%PDF-1.4\n")
     fake_result = IngestResult(markdown="x", source_format="pdf")
     with patch("pagespeak.backends._pdf.convert_pdf", return_value=fake_result) as mock_pdf:
-        to_markdown(f, diagrams=False, cleanup="off", device="cpu")
+        to_markdown(f, diagrams=False, cleanup="off", device="cpu", pdf_backend="marker")
     assert mock_pdf.call_args.kwargs["device"] == "cpu"
 
 
@@ -390,8 +390,19 @@ def test_pdf_page_range_propagates_to_convert_pdf(tmp_path: Path) -> None:
     f.write_bytes(b"%PDF-1.4\n")
     fake_result = IngestResult(markdown="x", source_format="pdf")
     with patch("pagespeak.backends._pdf.convert_pdf", return_value=fake_result) as mock_pdf:
-        to_markdown(f, diagrams=False, cleanup="off", page_range="0-9")
+        to_markdown(f, diagrams=False, cleanup="off", page_range="0-9", pdf_backend="marker")
     assert mock_pdf.call_args.kwargs["page_range"] == "0-9"
+
+
+def test_pdf_device_and_page_range_reach_the_default_reader(tmp_path: Path) -> None:
+    f = tmp_path / "doc.pdf"
+    f.write_bytes(b"%PDF-1.4\n")
+    fake_result = IngestResult(markdown="x", source_format="pdf")
+    with patch("pagespeak.backends._pdf_dispatch.convert", return_value=fake_result) as convert:
+        to_markdown(f, diagrams=False, cleanup="off", device="cpu", page_range="0-9")
+    assert convert.call_args.args[0] == "docling"
+    assert convert.call_args.kwargs["device"] == "cpu"
+    assert convert.call_args.kwargs["page_range"] == "0-9"
 
 
 def test_vision_backend_propagates_to_enrich(fake_docx: Path, tmp_path: Path) -> None:
@@ -1429,6 +1440,87 @@ def _repair_ctx(**over: object):
     return SimpleNamespace(**base)
 
 
+def _reused_ctx(out: str = "out", **over: object):
+    return _repair_ctx(raw_md_path=Path(out) / "x.raw.md", out=Path(out), **over)
+
+
+def test_maybe_repair_tables_warns_when_the_raw_md_is_reused(monkeypatch) -> None:
+    import pagespeak.orchestrators._phases as phases
+    import pagespeak.services._table_repair as tr
+
+    log = MagicMock()
+    monkeypatch.setattr(phases, "logger", log)
+    monkeypatch.setattr(tr, "repair_tables_in_markdown", MagicMock(side_effect=AssertionError))
+    md = "| a<br>b |\n| --- |\n"
+    assert phases._maybe_repair_tables(_reused_ctx("my out"), md, reused=True) == md
+    log.warning.assert_called_once()
+    message, *args = log.warning.call_args.args
+    assert "was reused" in message and "did not run" in message
+    assert "`pagespeak repair-tables %s`" in message
+    assert args == ["x.raw.md", "'my out'"]
+
+
+@pytest.mark.parametrize("reader", ["docling", "tophat", "layout"])
+def test_a_reused_raw_md_under_another_reader_gets_the_reader_warning(
+    monkeypatch, reader: str
+) -> None:
+    import pagespeak.orchestrators._phases as phases
+
+    log = MagicMock()
+    monkeypatch.setattr(phases, "logger", log)
+    md = "no table here\n"
+    assert phases._maybe_repair_tables(_reused_ctx(pdf_backend=reader), md, reused=True) == md
+    log.warning.assert_called_once()
+    message, *args = log.warning.call_args.args
+    assert "--pdf-backend marker" in message
+    assert args == [reader]
+
+
+@pytest.mark.parametrize("over", [{"repair_tables": False}, {"suffix": ".md"}, {"suffix": ".docx"}])
+def test_a_reused_raw_md_is_silent_when_off_or_not_a_pdf(monkeypatch, over: dict) -> None:
+    import pagespeak.orchestrators._phases as phases
+
+    log = MagicMock()
+    monkeypatch.setattr(phases, "logger", log)
+    assert phases._maybe_repair_tables(_reused_ctx(**over), "x\n", reused=True) == "x\n"
+    assert not log.warning.called
+
+
+@pytest.mark.parametrize("reader", [{"pdf_backend": "marker"}, {}], ids=["marker", "default"])
+def test_a_second_run_over_the_same_folder_says_the_repair_did_not_run(
+    tmp_path: Path, monkeypatch, reader: dict
+) -> None:
+    import shlex
+
+    import pagespeak.orchestrators._phases as phases
+    import pagespeak.services._table_repair as tr
+
+    f, out = tmp_path / "doc.pdf", tmp_path / "out"
+    f.write_bytes(b"%PDF-1.4\n")
+    log = MagicMock()
+    monkeypatch.setattr(phases, "logger", log)
+    repair = MagicMock(return_value=("REPAIRED", []))
+    monkeypatch.setattr(tr, "repair_tables_in_markdown", repair)
+
+    def run(**kwargs: object) -> IngestResult:
+        return to_markdown(f, output_dir=out, diagrams=False, cleanup="off", **reader, **kwargs)
+
+    read = IngestResult(markdown="as read", source_format="pdf")
+    with patch("pagespeak.backends._pdf_dispatch.convert", return_value=read):
+        assert "as read" in run().markdown
+    with patch("pagespeak.backends._pdf_dispatch.convert", side_effect=AssertionError("re-read")):
+        assert "as read" in run(repair_tables=True).markdown
+        expected = ("doc.raw.md", shlex.quote(str(out))) if reader else ("docling",)
+        assert [call.args[1:] for call in log.warning.call_args_list] == [expected]
+        assert "as read" in run().markdown
+        assert (
+            "as read"
+            in to_markdown(out, output_dir=out, diagrams=False, repair_tables=True).markdown
+        )
+    assert len(log.warning.call_args_list) == 1
+    assert not repair.called
+
+
 def test_maybe_repair_tables_off_by_default() -> None:
     from pagespeak.orchestrators._phases import _maybe_repair_tables
 
@@ -1436,18 +1528,65 @@ def test_maybe_repair_tables_off_by_default() -> None:
     assert _maybe_repair_tables(_repair_ctx(repair_tables=False), md) == md
 
 
-def test_maybe_repair_tables_skips_non_marker_backend() -> None:
-    from pagespeak.orchestrators._phases import _maybe_repair_tables
+@pytest.mark.parametrize("reader", ["docling", "tophat", "layout"])
+def test_maybe_repair_tables_warns_and_skips_under_another_reader(monkeypatch, reader: str) -> None:
+    import pagespeak.orchestrators._phases as phases
+    import pagespeak.services._table_repair as tr
 
+    log = MagicMock()
+    monkeypatch.setattr(phases, "logger", log)
+    monkeypatch.setattr(tr, "repair_tables_in_markdown", MagicMock(side_effect=AssertionError))
+    md = "no table here\n"
+    assert phases._maybe_repair_tables(_repair_ctx(pdf_backend=reader), md) == md
+    log.warning.assert_called_once()
+    message, *args = log.warning.call_args.args
+    assert "--pdf-backend marker" in message
+    assert args == [reader]
+
+
+def test_a_fresh_pdf_read_runs_the_repair_step(tmp_path: Path, monkeypatch) -> None:
+    """Under the default reader the step warns; under Marker it repairs."""
+    import pagespeak.orchestrators._phases as phases
+    import pagespeak.services._table_repair as tr
+
+    f = tmp_path / "doc.pdf"
+    f.write_bytes(b"%PDF-1.4\n")
+    log = MagicMock()
+    monkeypatch.setattr(phases, "logger", log)
+    monkeypatch.setattr(tr, "repair_tables_in_markdown", lambda _md, _pdf: ("REPAIRED", []))
+    read = IngestResult(markdown="as read", source_format="pdf")
+    with patch("pagespeak.backends._pdf_dispatch.convert", return_value=read):
+        default = to_markdown(f, diagrams=False, cleanup="off", repair_tables=True)
+    assert "as read" in default.markdown
+    assert [call.args[1] for call in log.warning.call_args_list] == ["docling"]
+
+    read = IngestResult(markdown="as read", source_format="pdf")
+    with patch("pagespeak.backends._pdf_dispatch.convert", return_value=read):
+        marker = to_markdown(
+            f, diagrams=False, cleanup="off", repair_tables=True, pdf_backend="marker"
+        )
+    assert "REPAIRED" in marker.markdown
+    assert len(log.warning.call_args_list) == 1
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        {"repair_tables": False, "pdf_backend": "docling"},
+        {"suffix": ".docx", "pdf_backend": "docling"},
+        {"suffix": ".md", "pdf_backend": "marker"},
+    ],
+)
+def test_maybe_repair_tables_is_silent_when_off_or_not_a_pdf(monkeypatch, over: dict) -> None:
+    import pagespeak.orchestrators._phases as phases
+    import pagespeak.services._table_repair as tr
+
+    log = MagicMock()
+    monkeypatch.setattr(phases, "logger", log)
+    monkeypatch.setattr(tr, "repair_tables_in_markdown", MagicMock(side_effect=AssertionError))
     md = "| x |\n| --- |\n"
-    assert _maybe_repair_tables(_repair_ctx(pdf_backend="docling"), md) == md
-
-
-def test_maybe_repair_tables_skips_non_pdf() -> None:
-    from pagespeak.orchestrators._phases import _maybe_repair_tables
-
-    md = "| x |\n| --- |\n"
-    assert _maybe_repair_tables(_repair_ctx(suffix=".docx"), md) == md
+    assert phases._maybe_repair_tables(_repair_ctx(**over), md) == md
+    assert not log.warning.called
 
 
 def test_maybe_repair_tables_delegates_when_marker_pdf(monkeypatch) -> None:
@@ -1465,9 +1604,12 @@ def test_maybe_repair_tables_warns_and_skips_when_docling_missing(monkeypatch) -
     def _raise(_md: str, _pdf: str) -> object:
         raise ImportError("No module named 'docling'")
 
+    warned = MagicMock()
     monkeypatch.setattr(tr, "repair_tables_in_markdown", _raise)
+    monkeypatch.setattr("pagespeak.orchestrators._phases.logger.warning", warned)
     md = "| x |\n| --- |\n"
     assert _maybe_repair_tables(_repair_ctx(), md) == md  # graceful: unchanged
+    assert "`pip install pagespeak[pdf]`" in warned.call_args.args[0]
 
 
 def test_docx_backend_routes_to_structured(make_docx, tmp_path) -> None:

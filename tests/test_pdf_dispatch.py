@@ -11,15 +11,47 @@ import pytest
 from pagespeak import IngestResult
 from pagespeak.backends._pdf_dispatch import (
     DEFAULT_PDF_BACKEND,
+    DOCLING_MISSING,
     _resolve_device,
     convert,
     get_pdf_converter,
 )
 
 
-def test_default_backend_is_marker() -> None:
-    """Existing consumers must see no behavior change."""
-    assert DEFAULT_PDF_BACKEND == "marker"
+def test_default_backend_is_docling() -> None:
+    assert DEFAULT_PDF_BACKEND == "docling"
+
+
+@pytest.mark.parametrize(
+    "qualified_name",
+    [
+        "pagespeak.orchestrators._dispatch.to_markdown",
+        "pagespeak.orchestrators._ingest.ingest",
+        "pagespeak.orchestrators._chunk.chunk",
+        "pagespeak.orchestrators._chunk._run_one_chunk",
+    ],
+)
+def test_entry_points_default_to_docling_with_heading_levels(qualified_name: str) -> None:
+    import importlib
+    import inspect
+
+    module, name = qualified_name.rsplit(".", 1)
+    params = inspect.signature(getattr(importlib.import_module(module), name)).parameters
+    assert params["pdf_backend"].default == "docling"
+    assert params["heading_hierarchy"].default is True
+
+
+def test_cli_reader_defaults_are_the_constant() -> None:
+    import inspect
+
+    from pagespeak.cli import _convert_options_source, app
+
+    assert _convert_options_source.PDF_BACKEND.default == DEFAULT_PDF_BACKEND
+    ingest = next(c.callback for c in app.registered_commands if c.name == "ingest")
+    assert ingest is not None
+    params = inspect.signature(ingest).parameters
+    assert params["pdf_backend"].default.default == DEFAULT_PDF_BACKEND
+    assert params["heading_hierarchy"].default.default is True
 
 
 def test_get_pdf_converter_marker_returns_callable() -> None:
@@ -35,14 +67,53 @@ def test_get_pdf_converter_docling_returns_callable() -> None:
 
 
 def test_get_pdf_converter_docling_raises_when_uninstalled() -> None:
-    """ImportError must include the exact pip extra so the user can
-    self-serve the fix. Patching the submodule to None makes
-    `from ._pdf_docling import …` raise ImportError."""
+    """The default reader missing: the message names the install and the other reader.
+    Patching the submodule to None makes `from ._pdf_docling import …` raise ImportError."""
     with (
         patch.dict("sys.modules", {"pagespeak.backends._pdf_docling": None}),
-        pytest.raises(ImportError, match=r"pagespeak\[pdf-docling\]"),
+        pytest.raises(ImportError) as raised,
     ):
         get_pdf_converter("docling")
+    message = str(raised.value)
+    assert "pip install pagespeak[pdf]" in message
+    assert "--pdf-backend marker" in message
+    assert "pagespeak[pdf-marker]" in message
+
+
+def test_a_missing_default_reader_never_falls_back_to_marker(tmp_path: Path) -> None:
+    from pagespeak import to_markdown
+
+    src = tmp_path / "doc.pdf"
+    src.write_bytes(b"%PDF-1.4\n")
+    with (
+        patch.dict("sys.modules", {"pagespeak.backends._pdf_docling": None}),
+        patch("pagespeak.backends._pdf.convert_pdf") as marker,
+        pytest.raises(ImportError, match=r"pip install pagespeak\[pdf\]"),
+    ):
+        to_markdown(src, output_dir=tmp_path / "out", diagrams=False)
+    marker.assert_not_called()
+    assert not (tmp_path / "out" / "doc.raw.md").exists()
+
+
+def test_the_docling_backend_s_own_guard_gives_the_same_message(tmp_path: Path) -> None:
+    from pagespeak.backends._pdf_docling import convert_pdf_docling
+
+    with (
+        patch.dict("sys.modules", {"docling.datamodel.base_models": None}),
+        pytest.raises(ImportError) as raised,
+    ):
+        convert_pdf_docling(tmp_path / "doc.pdf")
+    assert str(raised.value) == DOCLING_MISSING
+
+
+def test_a_missing_marker_names_its_extra() -> None:
+    from pagespeak.backends import _pdf
+
+    with (
+        patch.dict("sys.modules", {"marker": None, "marker.converters.pdf": None}),
+        pytest.raises(ImportError, match=r"pip install pagespeak\[pdf-marker\]"),
+    ):
+        _pdf._run_marker(Path("doc.pdf"), {})
 
 
 def test_get_pdf_converter_layout_returns_the_layout_backend() -> None:

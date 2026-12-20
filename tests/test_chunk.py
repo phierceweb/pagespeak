@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -182,7 +183,7 @@ def test_chunk_resume_skips_completed(tmp_path: Path, monkeypatch: pytest.Monkey
         )
 
     _patch_inline(monkeypatch, stub)
-    chunk(src, output_dir=out, chunk_pages=50, workers=1)
+    chunk(src, output_dir=out, chunk_pages=50, workers=1, pdf_backend="marker")
 
     assert calls == ["50-99"]
 
@@ -230,29 +231,16 @@ def test_chunk_refuses_resume_with_other_settings(
     out = tmp_path / "out"
     _patch_inline(monkeypatch, _stub_chunk_result_factory(out))
     monkeypatch.setattr("pagespeak.orchestrators._chunk.count_pages", lambda p: 100)
-    chunk(src, output_dir=out, chunk_pages=50, workers=1, pdf_backend="docling")
+    flat = {"chunk_pages": 50, "workers": 1, "pdf_backend": "docling", "heading_hierarchy": False}
+    chunk(src, output_dir=out, **flat)
 
     with pytest.raises(ValueError, match="heading_hierarchy: False → True"):
-        chunk(
-            src,
-            output_dir=out,
-            chunk_pages=50,
-            workers=1,
-            pdf_backend="docling",
-            heading_hierarchy=True,
-        )
+        chunk(src, output_dir=out, chunk_pages=50, workers=1)
     with pytest.raises(ValueError, match="force_ocr"):
-        chunk(src, output_dir=out, chunk_pages=50, workers=1, pdf_backend="docling", force_ocr=True)
+        chunk(src, output_dir=out, **flat, force_ocr=True)
     with pytest.raises(ValueError, match="pdf_backend_kwargs"):
-        chunk(
-            src,
-            output_dir=out,
-            chunk_pages=50,
-            workers=1,
-            pdf_backend="docling",
-            pdf_backend_kwargs={"do_formula_enrichment": True},
-        )
-    chunk(src, output_dir=out, chunk_pages=50, workers=1, pdf_backend="docling")
+        chunk(src, output_dir=out, **flat, pdf_backend_kwargs={"do_formula_enrichment": True})
+    chunk(src, output_dir=out, **flat)
 
 
 def test_chunk_settings_compare_only_what_the_backend_reads(
@@ -265,8 +253,15 @@ def test_chunk_settings_compare_only_what_the_backend_reads(
     out = tmp_path / "out"
     _patch_inline(monkeypatch, _stub_chunk_result_factory(out))
     monkeypatch.setattr("pagespeak.orchestrators._chunk.count_pages", lambda p: 100)
-    chunk(src, output_dir=out, chunk_pages=50, workers=1)
-    chunk(src, output_dir=out, chunk_pages=50, workers=1, heading_hierarchy=True)
+    chunk(src, output_dir=out, chunk_pages=50, workers=1, pdf_backend="marker")
+    chunk(
+        src,
+        output_dir=out,
+        chunk_pages=50,
+        workers=1,
+        pdf_backend="marker",
+        heading_hierarchy=False,
+    )
 
     legacy = tmp_path / "legacy"
     mf = Manifest.load_or_create(legacy, input_path=src)
@@ -289,7 +284,7 @@ def test_marker_chunks_from_before_settings_were_recorded_are_not_resumed(
     mf = Manifest.load_or_create(out, input_path=src)
     mf.mark_chunk_completed("0-49", raw_md="chunks/0-49/raw.md", images=[], pdf_backend="marker")
     with pytest.raises(ValueError, match="page_box_clip"):
-        chunk(src, output_dir=out, chunk_pages=50, workers=1)
+        chunk(src, output_dir=out, chunk_pages=50, workers=1, pdf_backend="marker")
 
 
 def test_marker_chunks_read_without_the_page_box_clip_are_not_resumed(
@@ -308,7 +303,7 @@ def test_marker_chunks_read_without_the_page_box_clip_are_not_resumed(
     )
     mf.save()
     with pytest.raises(ValueError, match="page_box_clip"):
-        chunk(src, output_dir=out, chunk_pages=50, workers=1)
+        chunk(src, output_dir=out, chunk_pages=50, workers=1, pdf_backend="marker")
 
 
 def test_chunk_records_settings_on_completion(
@@ -411,7 +406,7 @@ def test_chunk_no_op_when_all_done(tmp_path: Path, monkeypatch: pytest.MonkeyPat
         lambda **kw: (_ for _ in ()).throw(AssertionError("worker should not run")),
     )
 
-    mf2 = chunk(src, output_dir=out, chunk_pages=50, workers=1)
+    mf2 = chunk(src, output_dir=out, chunk_pages=50, workers=1, pdf_backend="marker")
     assert mf2.completed_chunk_ranges() == {"0-49"}
 
 
@@ -436,8 +431,36 @@ def test_chunk_refuses_resume_across_mismatched_backend(
     mf = Manifest.load_or_create(out, input_path=src)
     mf.mark_chunk_completed("0-49", raw_md="chunks/0-49/raw.md", images=[], pdf_backend="marker")
 
-    with pytest.raises(ValueError, match="cannot resume with pdf_backend='docling'"):
-        chunk(src, output_dir=out, chunk_pages=50, workers=1, pdf_backend="docling")
+    with pytest.raises(ValueError) as refused:
+        chunk(src, output_dir=out, chunk_pages=50, workers=1)
+    assert "cannot resume with pdf_backend='docling'" in str(refused.value)
+    assert "Pass --pdf-backend marker to resume them. Otherwise: Re-run with" in str(refused.value)
+
+
+def test_chunks_from_two_other_readers_get_no_resume_hint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    src = tmp_path / "doc.pdf"
+    src.write_bytes(b"%PDF-1.4\n")
+    out = tmp_path / "out"
+    monkeypatch.setattr("pagespeak.orchestrators._chunk.count_pages", lambda p: 150)
+    mf = Manifest.load_or_create(out, input_path=src)
+    mf.mark_chunk_completed("0-49", raw_md="chunks/0-49/raw.md", images=[], pdf_backend="marker")
+    mf.mark_chunk_completed("50-99", raw_md="chunks/50-99/raw.md", images=[], pdf_backend="tophat")
+
+    with pytest.raises(ValueError) as refused:
+        chunk(src, output_dir=out, chunk_pages=50, workers=1)
+    assert "cannot resume with pdf_backend='docling'. Re-run with" in str(refused.value)
+
+
+def test_count_pages_names_an_install_when_pypdfium2_is_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pagespeak.orchestrators._chunk import count_pages
+
+    monkeypatch.setitem(sys.modules, "pypdfium2", None)
+    with pytest.raises(ImportError, match=r"pip install pagespeak\[pdf\]$"):
+        count_pages(tmp_path / "doc.pdf")
 
 
 def test_chunk_force_overrides_backend_mismatch(
@@ -516,6 +539,7 @@ def test_run_one_chunk_serializes_error(tmp_path: Path, monkeypatch: pytest.Monk
         page_range="0-9",
         device=None,
         force_ocr=False,
+        pdf_backend="marker",
     )
     assert result.error is not None
     assert "FileNotFoundError" in result.error
@@ -559,6 +583,7 @@ def test_run_one_chunk_writes_raw_md_and_images(
         page_range="0-9",
         device=None,
         force_ocr=False,
+        pdf_backend="marker",
     )
     assert result.error is None
     assert result.raw_md_rel == "chunks/0-9/raw.md"

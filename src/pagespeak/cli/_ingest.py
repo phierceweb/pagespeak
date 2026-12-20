@@ -9,6 +9,7 @@ from typing import Any, cast
 import typer
 
 from ..backends._docx_dispatch import DocxBackendName
+from ..backends._pdf_dispatch import DEFAULT_PDF_BACKEND
 from ..orchestrators._chunk_sizing import resolve_cli_workers
 from ..orchestrators._ingest import PartialIngestError, ingest
 from ._backend_kwargs import HELP as BACKEND_KWARGS_HELP
@@ -42,19 +43,20 @@ def register(
             "--pdf-backend tophat or layout). Default 1, or PAGESPEAK_WORKERS when set.",
         ),
         pdf_backend: str = typer.Option(
-            "marker",
+            DEFAULT_PDF_BACKEND,
             "--pdf-backend",
             callback=validate_pdf_backend,
             help=(
-                "'marker' (default) | 'docling' (requires pagespeak\\[pdf-docling]) | "
+                "'docling' (default; requires pagespeak\\[pdf]) | "
+                "'marker' (requires pagespeak\\[pdf-marker]) | "
                 "'tophat' (Top Hat quiz exports, requires pagespeak\\[tophat]) | "
                 "'layout' (a book read with its profile, requires pagespeak\\[layout])."
             ),
         ),
         heading_hierarchy: bool = typer.Option(
-            False,
+            True,
             "--heading-hierarchy/--no-heading-hierarchy",
-            help="Docling PDF only. Infer heading levels from PDF bookmarks / section numbering / font style instead of Docling's flat default. Requires docling>=2.109.",
+            help="Docling PDF only; the other PDF backends ignore it. Infer heading levels from PDF bookmarks / section numbering / font style. On by default; --no-heading-hierarchy gives Docling's flat single level. Requires docling>=2.109.",
         ),
         pdf_backend_kwargs: str | None = typer.Option(
             None, "--pdf-backend-kwargs", help=BACKEND_KWARGS_HELP

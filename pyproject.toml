@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pagespeak"
-version = "0.26.0"
+version = "0.27.0"
 description = "Convert PDF, Word, and other documents into retrieval-ready markdown — one document or a whole corpus, diagrams turned to Mermaid."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -28,9 +28,9 @@ dependencies = [
     "beautifulsoup4>=4.12",
     "markdownify>=0.13",
     "markitdown[docx,pptx,xlsx,outlook]>=0.1.6,<0.2",
-    "pw-foundation~=1.0",
+    "pw-foundation~=1.1",
     # pw-core's phash refuses the image formats whose decoders carry CVEs in the pdf extra's Pillow 10.4.
-    "pw-core[tracking,llm]~=1.1",
+    "pw-core[tracking,llm]~=1.2",
     # Not via pw-core[image-phash]: its Pillow>=12.3 floor can't co-install with
     # marker-pdf's Pillow<11 (pdf extra). 10.4 is the last release under that cap.
     "ImageHash>=4.3.2",
@@ -44,6 +44,13 @@ dependencies = [
 
 [project.optional-dependencies]
 pdf = [
+    # Docling, the default PDF reader. >=2.109 for heading-level inference incl.
+    # the PDF-bookmark signal (`--heading-hierarchy`): a bare >=2.0 resolves to
+    # a pre-feature release on a fresh install, and levels then come out flat.
+    "docling>=2.109",
+    "pypdfium2>=4.30,<6",
+]
+pdf-marker = [
     # <2: Marker 2.0 converted only a document's first pages under pagespeak, exit 0.
     # >=1.10: backends/_marker_ignoretext.py subclasses Marker's processor internals.
     "marker-pdf>=1.10,<2",
@@ -53,9 +60,7 @@ pdf = [
     "pypdfium2>=4.30,<6",
 ]
 pdf-docling = [
-    # >=2.109 for heading-level inference incl. the PDF-bookmark signal
-    # (`--heading-hierarchy`). A bare >=2.0 resolves to a pre-feature release
-    # on a fresh install, and the flag then silently degrades to flat levels.
+    # A second name for `pdf`.
     "docling>=2.109",
     "pypdfium2>=4.30,<6",
 ]
@@ -68,7 +73,7 @@ layout = [
 ]
 tophat = [
     # Top Hat quiz-export PDFs: text-layer extraction only (no Marker/torch).
-    # pypdfium2 also ships with the `pdf` / `pdf-docling` extras, so PDF users
+    # pypdfium2 also ships with the `pdf` / `pdf-marker` extras, so PDF users
     # already have it; this light extra is for tophat-only installs. 4.30 is
     # Marker's pin; utils/_pdfium.py reads both it and 5.
     "pypdfium2>=4.30,<6",
@@ -108,7 +113,7 @@ dev = [
 pagespeak = "pagespeak.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/phierceweb/pagespeak"
+Homepage = "https://phierceweb.com/projects/pagespeak/"
 Repository = "https://github.com/phierceweb/pagespeak"
 Changelog = "https://github.com/phierceweb/pagespeak/blob/main/CHANGELOG.md"
 Issues = "https://github.com/phierceweb/pagespeak/issues"

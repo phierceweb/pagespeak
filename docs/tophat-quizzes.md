@@ -44,7 +44,7 @@ pagespeak convert "Sample_Quiz_2 (53m) _ Top Hat.pdf" -o ./out \
 Install the light extra if you don't already have a PDF extra:
 
 ```bash
-pip install pagespeak[tophat]      # just pypdfium2 (also bundled in pdf / pdf-docling)
+pip install pagespeak[tophat]      # just pypdfium2 (also bundled in pdf / pdf-marker)
 ```
 
 Library API:

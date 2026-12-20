@@ -4,7 +4,7 @@ Single entry point for "convert source → raw markdown." Dispatches on
 `workers`:
 
 - `workers == 1` (default): backend runs in-process. For PDFs this is
-  Marker / docling; for other formats this is MarkItDown. Output goes
+  Docling / Marker; for other formats this is MarkItDown. Output goes
   directly to `<output_dir>/<stem>.raw.md` + `<output_dir>/images/`.
 
 - `workers > 1`: PDF only. Splits the document into page-range chunks,
@@ -54,7 +54,7 @@ def ingest(
     workers: int = 1,
     pdf_backend: PdfBackendName = DEFAULT_PDF_BACKEND,
     pdf_backend_kwargs: dict[str, Any] | None = None,
-    heading_hierarchy: bool = False,
+    heading_hierarchy: bool = True,
     docx_backend: DocxBackendName = DEFAULT_DOCX_BACKEND,
     docx_outline_heading_depth: int = 0,
     chunk_pages: int | None = None,
@@ -71,7 +71,8 @@ def ingest(
         input_path: Source document.
         output_dir: Where raw.md + images/ + (when chunked) manifest+chunks/ live.
         workers: 1 (single-process) or N>1 (chunked-parallel, PDF-only).
-        pdf_backend: 'marker' or 'docling'. Ignored for non-PDF inputs.
+        pdf_backend: 'docling' (default), 'marker', 'tophat' or 'layout'.
+            Ignored for non-PDF inputs.
         pdf_backend_kwargs: Backend-specific options.
         docx_outline_heading_depth: python-docx backend only — the
             outline→heading switch. Default 0 = retain the WHOLE Word

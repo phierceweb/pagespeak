@@ -76,7 +76,7 @@ class TopHatQuiz:
 def extract_lines(path: Path) -> list[str]:
     """Extract the PDF text layer as a flat list of lines (reading order).
 
-    Uses `pypdfium2` (ships with the `pdf` / `pdf-docling` extras; also the
+    Uses `pypdfium2` (ships with the `pdf` / `pdf-marker` extras; also the
     light `tophat` extra). No layout/table inference — that is exactly what we
     want to avoid for Top Hat exports.
     """

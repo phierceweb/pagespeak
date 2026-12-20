@@ -73,8 +73,19 @@ def test_docling_choice_runs_with_heading_hierarchy():
     assert "--heading-hierarchy" in cmd
 
 
+def test_marker_choice_runs_without_the_heading_flag():
+    inp = ConversionInputs(
+        out_dir="/c/out/doc",
+        source_path="/c/in/Doc.pdf",
+        options=ConversionOptions(pdf_backend="marker"),
+    )
+    cmd = build_command(inp, pagespeak_bin="ps")
+    assert cmd[cmd.index("--pdf-backend") + 1] == "marker"
+    assert "--heading-hierarchy" not in cmd
+
+
 def test_default_backend_passes_no_backend_flags():
-    """Unset leaves the choice to the folder's run record (or the marker default)."""
+    """Unset leaves the choice to the folder's run record, else the CLI's default."""
     inp = ConversionInputs(out_dir="/c/out/doc", source_path="/c/in/Doc.pdf")
     cmd = build_command(inp, pagespeak_bin="ps")
     assert "--pdf-backend" not in cmd

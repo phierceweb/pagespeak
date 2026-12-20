@@ -2,14 +2,14 @@
 
 Pagespeak's PDF backends:
 
-- **Marker** (`_pdf.convert_pdf`) — the default. Heading levels come from
-  font-size clusters, so they shift with the page range and flatten across
-  chunks; keeps LaTeX formulas and multi-line code; surya can crash on MPS.
-- **Docling** (`_pdf_docling.convert_pdf_docling`) — levels from PDF
-  bookmarks / numbering / font style with `heading_hierarchy`, one flat level
-  without it. TableFormer-grade tables, MPS-clean, faster on CPU. Collapses
-  multi-line code blocks; formulas become glyph codes unless
+- **Docling** (`_pdf_docling.convert_pdf_docling`) — the default. Levels from
+  PDF bookmarks / numbering / font style with `heading_hierarchy`, one flat
+  level without it. TableFormer-grade tables, MPS-clean, faster on CPU.
+  Collapses multi-line code blocks; formulas become glyph codes unless
   `do_formula_enrichment`.
+- **Marker** (`_pdf.convert_pdf`) — heading levels come from font-size
+  clusters, so they shift with the page range and flatten across chunks;
+  keeps LaTeX formulas and multi-line code; surya can crash on MPS.
 - **Top Hat** (`_tophat.convert_pdf_tophat`) — special-purpose, for Top Hat
   quiz-export PDFs only. Reads the text layer (no layout/ML), promoting each
   `Question N` marker to a `## Question N` heading so the pipeline splits one
@@ -37,7 +37,13 @@ from pw_foundation.utils.env import resolve_str
 from ..models._models import IngestResult
 
 PdfBackendName = Literal["marker", "docling", "tophat", "layout"]
-DEFAULT_PDF_BACKEND: PdfBackendName = "marker"
+DEFAULT_PDF_BACKEND: PdfBackendName = "docling"
+
+DOCLING_MISSING = (
+    "PDFs are read with Docling unless --pdf-backend names another reader, and the "
+    "docling package is not installed. Install it with: pip install pagespeak[pdf] — "
+    "or read with Marker: --pdf-backend marker (pip install pagespeak[pdf-marker])."
+)
 
 # Type for any backend's convert callable.
 PdfConverter = Callable[..., IngestResult]
@@ -74,10 +80,7 @@ def get_pdf_converter(name: PdfBackendName) -> PdfConverter:
         try:
             from ._pdf_docling import convert_pdf_docling
         except ImportError as e:
-            raise ImportError(
-                "Docling PDF backend requires the docling package. "
-                "Install with: pip install pagespeak[pdf-docling]"
-            ) from e
+            raise ImportError(DOCLING_MISSING) from e
         return convert_pdf_docling
     if name == "tophat":
         try:

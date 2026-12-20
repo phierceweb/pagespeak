@@ -62,7 +62,7 @@ bin/run convert "book.pdf" -o conversions/out/book --pdf-backend layout \
   --pdf-backend-kwargs '{"profile": "profiles/book.layout.yaml"}'
 ```
 
-Install the backend's one dependency with `pip install 'pagespeak[layout]'` (pypdfium2; `[pdf]`, `[pdf-docling]` and `[tophat]` carry it too).
+Install the backend's one dependency with `pip install 'pagespeak[layout]'` (pypdfium2; `[pdf]`, `[pdf-marker]` and `[tophat]` carry it too).
 
 ## What the backend does differently
 

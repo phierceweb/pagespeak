@@ -27,6 +27,7 @@ from ._inherit import (
     apply_run_record_defaults,
     explicit_command_line_params,
 )
+from ._manifest_seed import apply_manifest_defaults
 
 
 def register(
@@ -129,13 +130,8 @@ def register(
             if _val is not None and _val not in _PHASES:
                 raise typer.BadParameter(f"{_label} must be one of {_PHASES}; got {_val!r}")
 
-        # in directory-input mode, the dispatcher requires
-        # output_dir == input_path. If the user didn't pass --output-dir
-        # explicitly, override the default `./out` with the input dir so
-        # `pagespeak convert <outdir>` works without manually re-typing
-        # the path with `-o`.
-        # A QTI export is a directory too, but it's a SOURCE, not an output
-        # dir — exclude it from the resume-from-output-dir convenience.
+        # Directory input needs output_dir == input_path, so an untyped -o
+        # becomes the input dir. A QTI export is a source dir, not an output dir.
         if input_path.is_dir() and not is_qti_export(input_path):
             try:
                 output_dir_source = ctx.get_parameter_source("output_dir")
@@ -154,17 +150,12 @@ def register(
             if not _is_commandline_source(_diag_src):
                 diagrams = False
 
-        # Which params came from the command line: the run record must never
-        # override an explicit flag, nor a preset-controlled flag when
-        # --preset itself is explicit. Non-explicit preset-controlled flags
-        # stay None toward `to_markdown` so its preset+default resolver picks
-        # the value — unless the record supplies one below.
+        # A typed flag is never overridden below; an untyped preset-controlled
+        # flag stays None so `to_markdown` resolves it from preset and default.
         explicit = explicit_command_line_params(ctx, INHERITABLE_FLAGS + ("preset",))
 
-        # Run-record inheritance: unspecified flags default to the previous
-        # run's resolved_flags (a bare --rerun-from used to wipe sections/
-        # and never rebuild it). A QTI export is a source dir, never a
-        # re-run target.
+        # Untyped flags default to the folder's run record, else (a first
+        # conversion) to a pagespring manifest. A QTI export is a source dir.
         inherited: dict[str, Any] = {}
         if inherit and not is_qti_export(input_path):
             inherited = apply_run_record_defaults(
@@ -176,6 +167,14 @@ def register(
                     "normalize_headings_mode": validate_normalize_mode,
                     "pdf_backend": validate_pdf_backend,
                 },
+                echo=typer.echo,
+            )
+            inherited |= apply_manifest_defaults(
+                input_path,
+                output_dir=output_dir,
+                explicit=explicit,
+                provenance=provenance,
+                preset=preset,
                 echo=typer.echo,
             )
 

@@ -72,7 +72,7 @@ def build_command(inp: ConversionInputs, *, pagespeak_bin: str) -> list[str]:
     if opts.pdf_backend:
         cmd += ["--pdf-backend", opts.pdf_backend]
         if opts.pdf_backend == "docling":
-            # Plain docling puts every heading at one level.
+            # Typed so a recorded `heading_hierarchy: false` is not inherited.
             cmd += ["--heading-hierarchy"]
     if opts.docx_backend:
         cmd += ["--docx-backend", opts.docx_backend]

@@ -2,6 +2,21 @@
 
 Notable changes to pagespeak, newest first. The project is pre-1.0 — pin to a tagged release; `main` is the development line.
 
+## 0.27.0
+
+### Changed
+- **Docling is the default PDF reader, and it reads heading levels by default.** `pagespeak convert x.pdf`, `pagespeak ingest x.pdf` and `to_markdown("x.pdf")` do what `--pdf-backend docling --heading-hierarchy` did. `--pdf-backend marker` reads with Marker and `--no-heading-hierarchy` gives Docling's one flat level; Marker, tophat and layout ignore the heading flag. [docs/backends.md](docs/backends.md) says when to pick Marker.
+- **A converted folder keeps its reader**: `convert` takes it from the folder's run record. `pagespeak ingest` and `to_markdown()` do not read the record, so name the reader (`--pdf-backend marker`, `pdf_backend="marker"`) when re-reading a folder that was read with Marker, and when running `convert --no-inherit` on one.
+- **Install names**: `pagespeak[pdf]` installs Docling, Marker moves to `pagespeak[pdf-marker]`, and `pagespeak[pdf-docling]` stays as a second name for `pagespeak[pdf]`. An install that relied on `pagespeak[pdf]` for Marker now asks for `pagespeak[pdf-marker]`. `bin/setup --pdf` installs Docling and `bin/setup --marker` installs Marker.
+- A PDF read with no Docling installed stops with a message naming both ways out (`pip install pagespeak[pdf]`, or `--pdf-backend marker`). It does not fall back to Marker.
+- `--repair-tables` repairs Marker's tables only and runs when the PDF is read, so it needs the Marker reader (`--pdf-backend marker`). `convert <pdf> -o <out> --repair-tables` logs a warning and leaves the tables as they are when it reads the PDF with another reader or reuses the folder's earlier `raw.md`.
+- A chunked ingest that refuses to resume chunks one other reader completed names the flag that resumes them.
+- Web console: the PDF reader selector's default is Docling, and it offers Marker.
+- Requires pw-core 1.2 and pw-foundation 1.1. Console tracebacks leave out each frame's local variables; `LOG_TRACEBACK_LOCALS=1` shows them. A remote picture keeps its remote link, with a warning, when the output's `images/` folder cannot be read.
+
+### Added
+- **`convert` takes provenance defaults from a pagespring manifest on a first conversion.** When the input file's folder holds a `manifest.json` with a `pagespring_version` key and the output folder has no run record, `--provenance` defaults on and `--source-label` defaults to the manifest's `title`. Typed flags win, an explicit `--preset` decides `--provenance`, `--no-inherit` turns it off, and nothing else is read from the manifest. See [docs/caching.md](docs/caching.md#first-conversion-defaults-from-a-pagespring-manifest).
+
 ## 0.26.0
 
 ### Fixed
