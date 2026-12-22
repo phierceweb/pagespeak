@@ -11,6 +11,8 @@ Subcommands:
   pagespeak audit <paths> [...]      scan converted output for conversion defects
   pagespeak vision-audit <paths> [.] flag likely-confabulated vision captions
   pagespeak repair-tables <out> [...] splice Docling grids into collapsed tables
+  pagespeak convict add|list|export-gold  record searches that missed their section
+  pagespeak scalpel promote|demote|dehead|replay  change one heading by hand
 """
 
 from __future__ import annotations
@@ -22,11 +24,13 @@ import typer
 from ._audit import register as _register_audit
 from ._baseline import register as _register_baseline
 from ._convert import register as _register_convert
+from ._convict import register as _register_convict
 from ._deliver import register as _register_deliver
 from ._ingest import register as _register_ingest
 from ._invalidate import register as _register_invalidate
 from ._pictures import register as _register_pictures
 from ._repair import register as _register_repair
+from ._scalpel import register as _register_scalpel
 from ._verify import register as _register_verify
 from ._vision_audit import register as _register_vision_audit
 
@@ -158,6 +162,8 @@ _register_pictures(app)
 _register_audit(app)
 _register_vision_audit(app)
 _register_repair(app)
+_register_convict(app)
+_register_scalpel(app)
 
 
 def main() -> None:

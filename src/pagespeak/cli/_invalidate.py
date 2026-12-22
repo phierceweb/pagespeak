@@ -15,19 +15,30 @@ from ..services._run_record import RUN_RECORD_FILENAME, read_run_record
 _RAW_SUFFIX = ".raw.md"
 
 
+def recorded_stem(output_dir: Path) -> str | None:
+    """The document's name, from the input the folder's run record names.
+
+    Raises:
+        ValueError: the record is not UTF-8 or holds an over-long integer.
+    """
+    recorded = (read_run_record(output_dir) or {}).get("input")
+    if not isinstance(recorded, str) or not recorded:
+        return None
+    name = Path(recorded).name
+    return name.removesuffix(_RAW_SUFFIX) if name.endswith(_RAW_SUFFIX) else Path(name).stem
+
+
 def _recorded_stem(output_dir: Path) -> str:
     try:
-        record = read_run_record(output_dir)
-    except ValueError as e:  # read_run_record passes non-UTF-8 and over-long integers through
+        stem = recorded_stem(output_dir)
+    except ValueError as e:
         raise typer.BadParameter(f"could not read run record: {e}; pass --source-stem") from e
-    recorded = (record or {}).get("input")
-    if not isinstance(recorded, str) or not recorded:
+    if stem is None:
         raise typer.BadParameter(
             f"no <stem>{_RAW_SUFFIX} in {output_dir}, and no input named by a readable "
             f"{RUN_RECORD_FILENAME}; pass --source-stem"
         )
-    name = Path(recorded).name
-    return name.removesuffix(_RAW_SUFFIX) if name.endswith(_RAW_SUFFIX) else Path(name).stem
+    return stem
 
 
 def _infer_stem(output_dir: Path) -> str:

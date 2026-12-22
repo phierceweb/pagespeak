@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pagespeak"
-version = "0.27.0"
+version = "0.28.0"
 description = "Convert PDF, Word, and other documents into retrieval-ready markdown — one document or a whole corpus, diagrams turned to Mermaid."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -153,6 +153,7 @@ ignore = ["E501"]
 "src/pagespeak/cli/_vision_audit.py" = ["B008"]  # Typer uses function calls in argument defaults
 "src/pagespeak/cli/_verify.py" = ["B008"]  # Typer uses function calls in argument defaults
 "src/pagespeak/cli/_pictures.py" = ["B008"]  # Typer uses function calls in argument defaults
+"src/pagespeak/cli/_convict.py" = ["B008"]  # Typer uses function calls in argument defaults
 "tests/*" = ["B011"]
 
 [tool.mypy]

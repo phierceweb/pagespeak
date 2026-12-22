@@ -113,6 +113,10 @@ pagespeak convert ./out --from normalize --stop-after normalize
 
 All seven phases write a structural checkpoint, so any one runs standalone from its real input — `--from split` splits the true post-vision `visioned.md`. (`decorations` deliberately has no standalone checkpoint: it is a `cleanup` sub-step, not a phase, and promoting it to a reordered standalone phase would be behaviour- changing — see `_rerun.py`.)
 
+### A hand edit to a checkpoint
+
+[`pagespeak scalpel`](scalpel.md) edits `<stem>.structured.md` by hand. The edit is lost when a run writes the checkpoint afresh: a plain `convert` of the folder, `--from` at `structure` or a stage before it, and `--rerun-from` at any stage; `--from vision` and `--from split` keep it. `pagespeak scalpel replay <output>` makes the logged edits again. The log (`<output>/.pagespeak-scalpel.jsonl`) is not a cache: no `--rerun-from` or `invalidate` stage removes it.
+
 ## Resume-from-cleaned
 
 A re-run with no `--rerun-from` flag will resume from `<stem>.cleaned.md` IFF:

@@ -172,6 +172,8 @@ So no backend gets structure right on its own — "just use Marker" or "just use
 - [docs/audit.md](https://github.com/phierceweb/pagespeak/blob/main/docs/audit.md) — `pagespeak audit`: scan converted output for conversion defects (read-only, $0)
 - [docs/verify.md](https://github.com/phierceweb/pagespeak/blob/main/docs/verify.md) — `pagespeak verify`: PASS/FAIL per converted document against its source PDF; `deliver` refuses a failing document
 - [docs/repair-tables.md](https://github.com/phierceweb/pagespeak/blob/main/docs/repair-tables.md) — `pagespeak repair-tables`: splice Docling's clean grid into Marker-collapsed tables (the fix for the audit's `collapsed_table`)
+- [docs/convict.md](https://github.com/phierceweb/pagespeak/blob/main/docs/convict.md) — `pagespeak convict`: record a search that did not return the section holding the answer; export the records as a `qmd bench` fixture
+- [docs/scalpel.md](https://github.com/phierceweb/pagespeak/blob/main/docs/scalpel.md) — `pagespeak scalpel`: change one heading by hand (raise, lower, or make it a plain line), rebuild with no LLM call, and replay the logged edits after a re-run
 - [docs/caching.md](https://github.com/phierceweb/pagespeak/blob/main/docs/caching.md) — cache layers, `--rerun-from`, baselines, diff, first-conversion defaults from a pagespring manifest
 - [docs/backends.md](https://github.com/phierceweb/pagespeak/blob/main/docs/backends.md) — Marker vs Docling for PDF
 - [docs/docx-backends.md](https://github.com/phierceweb/pagespeak/blob/main/docs/docx-backends.md) — MarkItDown vs python-docx for DOCX

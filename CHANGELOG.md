@@ -2,6 +2,15 @@
 
 Notable changes to pagespeak, newest first. The project is pre-1.0 — pin to a tagged release; `main` is the development line.
 
+## 0.28.0
+
+### Added
+- **`pagespeak convict` records a search that did not return the section holding the answer.** `add` runs the query through `qmd query`, prints the results with the expected file's rank, and appends one record to `conversions/convictions.jsonl` (`--no-search` records without running qmd). `list` shows open records. `export-gold` writes the records as a `qmd bench` fixture and never overwrites a file. See [docs/convict.md](docs/convict.md).
+- **`pagespeak scalpel` changes one heading by hand**: `promote` raises it, `demote` lowers it and `dehead` makes it a plain line. `scalpel` edits the document's `<stem>.structured.md` checkpoint, logs the edit in the document's folder, and prints the command that rebuilds the document from that checkpoint with no LLM call. `replay` makes the logged edits again after the checkpoint is written afresh. `--conviction <id>` closes a `convict` record with the edit. See [docs/scalpel.md](docs/scalpel.md).
+
+### Changed
+- The `--repair-tables` warnings that came from the logger `pagespeak.orchestrators._phases` come from `pagespeak.orchestrators._ingest_table_repair`.
+
 ## 0.27.0
 
 ### Changed
