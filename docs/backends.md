@@ -58,6 +58,8 @@ pip install pagespeak[layout]           # layout backend: a book read with its p
 
 `pagespeak[pdf-docling]` is a second name for `pagespeak[pdf]`.
 
+The Docling extras take versions from 2.109 up to 2.157. On the PDFs measured, later releases put more sections under the wrong heading.
+
 Marker requires Pillow below 11, so the `pdf-marker` extra installs Pillow 10.4. Read [SECURITY.md](../SECURITY.md#converting-untrusted-documents) before converting untrusted documents with it.
 
 If you ask for a backend that isn't installed, pagespeak raises `ImportError` with the exact pip extra in the message. It never falls back to the other reader: with only Marker installed, a PDF needs `--pdf-backend marker`.

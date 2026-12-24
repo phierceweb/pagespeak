@@ -12,6 +12,10 @@ from pw_foundation.exceptions import InvalidInputError, PreconditionError
 from pagespeak.services import _verify
 from pagespeak.services._verify import fingerprint, require_deliverable, verify_paths
 from pagespeak.services._verify_doc import VerifyDoc
+from tests.fixtures.pictures import drawing, picture, save_caption
+from tests.fixtures.pipes import soon, with_pipes
+
+_VISION_ON = json.dumps({"resolved_flags": {"diagrams": True}})
 
 
 @pytest.fixture(autouse=True)
@@ -56,6 +60,28 @@ def test_a_missing_picture_fails_until_accepted(tmp_path: Path) -> None:
     _accept(root, "image_links:book.md:images/gone.png")
     (verdict,) = verify_paths([root])
     assert verdict.passed
+
+
+def test_an_svg_with_no_caption_fails_the_document(tmp_path: Path) -> None:
+    root = _doc(tmp_path / "book", "# Book\n\n![Figure 6.9 image](images/a.svg)\n")
+    (root / ".pagespeak-run.json").write_text(_VISION_ON, encoding="utf-8")
+    drawing(root / "images" / "a.svg")
+    (verdict,) = verify_paths([root])
+    assert [(f.key, f.where) for f in verdict.failing] == [("captions:a.svg", "images/a.svg")]
+
+
+def test_two_tables_svgs_under_one_caption_fail_the_document(tmp_path: Path) -> None:
+    titled = "# Book\n\n![Table 7.2](images/a.svg)\n\n![Table 7.3](images/b.svg)\n"
+    caption = "Table 7.2: a dial with ten marks."
+    root = _doc(tmp_path / "book", titled)
+    captioned = titled.replace("Table 7.2", caption).replace("Table 7.3", caption)
+    (root / "book.md").write_text(captioned, encoding="utf-8")
+    (root / ".pagespeak-run.json").write_text(_VISION_ON, encoding="utf-8")
+    for name in ("a.svg", "b.svg"):
+        save_caption(root, drawing(root / "images" / name), caption)
+    (verdict,) = verify_paths([root])
+    (failing,) = verdict.failing
+    assert (failing.key, failing.where) == ("shared_captions:a.svg:b.svg", "a.svg, b.svg")
 
 
 def test_a_broken_accept_list_fails_the_document(tmp_path: Path) -> None:
@@ -174,6 +200,205 @@ def test_the_fingerprint_follows_the_dropped_ink_floor(
     first = fingerprint(doc, None)
     monkeypatch.setenv("PAGESPEAK_VERIFY_MIN_DROPPED_INK", "100000000")
     assert fingerprint(doc, None) != first
+
+
+def _saved_captions(root: Path, **texts: str) -> VerifyDoc:
+    """A document with each text saved as `.vision-cache/<name>.json`."""
+    (_doc(root) / ".vision-cache").mkdir()
+    for name, text in texts.items():
+        (root / ".vision-cache" / f"{name}.json").write_text(text, encoding="utf-8")
+    return VerifyDoc(root, root / "book.md")
+
+
+@pytest.mark.parametrize("name", ["a", "b", "c"])
+def test_the_fingerprint_follows_each_saved_captions_bytes(tmp_path: Path, name: str) -> None:
+    """Neither the file's length nor its time says that it changed."""
+    doc = _saved_captions(tmp_path / "book", a="one", b="two", c="six")
+    first = fingerprint(doc, None)
+    saved = doc.root / ".vision-cache" / f"{name}.json"
+    was = saved.stat()
+    saved.write_text("ten", encoding="utf-8")
+    os.utime(saved, ns=(was.st_atime_ns, was.st_mtime_ns))
+    assert fingerprint(doc, None) != first
+
+
+def test_the_fingerprint_ignores_when_a_saved_caption_was_written(tmp_path: Path) -> None:
+    doc = _saved_captions(tmp_path / "book", a="one", b="two")
+    first = fingerprint(doc, None)
+    saved = doc.root / ".vision-cache" / "b.json"
+    saved.write_text("two", encoding="utf-8")
+    os.utime(saved, (1, 1))
+    assert fingerprint(doc, None) == first
+
+
+def test_the_fingerprint_follows_the_name_each_saved_caption_is_under(tmp_path: Path) -> None:
+    doc = _saved_captions(tmp_path / "book", a="one", c="two")
+    cache = doc.root / ".vision-cache"
+    first = fingerprint(doc, None)
+    (cache / "a.json").write_text("two", encoding="utf-8")
+    (cache / "c.json").write_text("one", encoding="utf-8")
+    swapped = fingerprint(doc, None)
+    assert swapped != first
+    (cache / "a.json").rename(cache / "b.json")
+    assert fingerprint(doc, None) not in {first, swapped}
+
+
+def test_the_fingerprint_ignores_the_order_saved_captions_are_listed_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    doc = _saved_captions(tmp_path / "book", a="one", b="two", c="six")
+    first = fingerprint(doc, None)
+    listed = Path.glob
+    monkeypatch.setattr(Path, "glob", lambda *a, **k: reversed(sorted(listed(*a, **k))))
+    backwards = fingerprint(doc, None)
+    monkeypatch.setattr(Path, "glob", lambda *a, **k: iter(sorted(listed(*a, **k))))
+    assert backwards == fingerprint(doc, None) == first
+
+
+@pytest.mark.parametrize("path", ["b.json.tmp", "below/b.json"])
+def test_the_fingerprint_ignores_what_is_no_saved_caption(tmp_path: Path, path: str) -> None:
+    doc = _saved_captions(tmp_path / "book", a="one")
+    first = fingerprint(doc, None)
+    beside = doc.root / ".vision-cache" / path
+    beside.parent.mkdir(exist_ok=True)
+    beside.write_text("two", encoding="utf-8")
+    assert fingerprint(doc, None) == first
+
+
+@pytest.mark.parametrize(
+    "held",
+    [
+        "a folder",
+        "a dangling link",
+        pytest.param("a locked file", marks=_not_as_root),
+        pytest.param("a named pipe", marks=with_pipes),
+        pytest.param("a link to a named pipe", marks=with_pipes),
+    ],
+)
+def test_a_saved_caption_that_cannot_be_read_counts_by_its_name(tmp_path: Path, held: str) -> None:
+    doc = _saved_captions(tmp_path / "book", a="one", b="")
+    readable = fingerprint(doc, None)
+    saved = doc.root / ".vision-cache" / "b.json"
+    if held == "a locked file":
+        saved.chmod(0)
+    elif held == "a folder":
+        saved.unlink()
+        saved.mkdir()
+    elif held == "a named pipe":
+        saved.unlink()
+        os.mkfifo(saved)
+    elif held == "a link to a named pipe":
+        saved.unlink()
+        os.mkfifo(saved.with_name("pipe"))
+        saved.symlink_to("pipe")
+    else:
+        saved.unlink()
+        saved.symlink_to("gone")
+    unreadable = soon(lambda: fingerprint(doc, None))
+    assert unreadable != readable
+    saved.rename(saved.with_name("c.json"))
+    assert soon(lambda: fingerprint(doc, None)) not in {readable, unreadable}
+
+
+def test_the_fingerprint_follows_the_bytes_behind_a_linked_saved_caption(tmp_path: Path) -> None:
+    doc = _saved_captions(tmp_path / "book", a="one")
+    cache = doc.root / ".vision-cache"
+    (cache / "kept.txt").write_text("two", encoding="utf-8")
+    (cache / "b.json").symlink_to("kept.txt")
+    first = fingerprint(doc, None)
+    (cache / "kept.txt").write_text("six", encoding="utf-8")
+    assert fingerprint(doc, None) != first
+
+
+@with_pipes
+def test_a_named_pipe_under_a_saved_captions_name_counts_as_a_dangling_link_does(
+    tmp_path: Path,
+) -> None:
+    doc = _saved_captions(tmp_path / "book", a="one", b="")
+    saved = doc.root / ".vision-cache" / "b.json"
+    saved.unlink()
+    saved.symlink_to("gone")
+    as_a_dangling_link = fingerprint(doc, None)
+    saved.unlink()
+    os.mkfifo(saved)
+    assert soon(lambda: fingerprint(doc, None)) == as_a_dangling_link
+
+
+def _failed_picture(root: Path) -> Path:
+    """A document whose one picture shows a failed caption, a failed one saved
+    under its key too; returns that file."""
+    _doc(root, "# Book\n\n![Image at a.png (extraction failed).](images/a.png)\n")
+    (root / ".pagespeak-run.json").write_text(_VISION_ON, encoding="utf-8")
+    image = picture(root / "images" / "a.png", 0)
+    save_caption(root, image, "Image at a.png (description unavailable).")
+    (saved,) = (root / ".vision-cache").glob("*.json")
+    return saved
+
+
+def test_the_gate_renews_its_advice_once_a_saved_caption_is_rewritten(tmp_path: Path) -> None:
+    root = tmp_path / "book"
+    saved = _failed_picture(root)
+
+    def advice() -> str:
+        lines = (root / ".pagespeak-verdict.md").read_text(encoding="utf-8").splitlines()
+        (line,) = [x for x in lines if x.endswith(" (key `captions:a.png`)")]
+        return line.removesuffix(" (key `captions:a.png`)")
+
+    verify_paths([root])
+    assert advice().endswith("is a failed one too: delete that file, then run vision again")
+
+    saved.write_text(json.dumps({"caption": "A valve, side view."}), encoding="utf-8")
+    with pytest.raises(PreconditionError, match=r"1 failing \(captions 1\)"):
+        require_deliverable(root)
+    assert advice().endswith(
+        f'"extraction failed" in its place; .vision-cache/{saved.name} holds a caption '
+        "the text does not show: rebuild the text from the saved captions"
+    )
+
+
+@with_pipes
+@pytest.mark.parametrize("where", ["under the picture's key", "under another name"])
+def test_a_named_pipe_among_the_saved_captions_is_not_waited_on(tmp_path: Path, where: str) -> None:
+    root = tmp_path / "book"
+    saved = _failed_picture(root)
+
+    def advice() -> str:
+        lines = (root / ".pagespeak-verdict.md").read_text(encoding="utf-8").splitlines()
+        (line,) = [x for x in lines if x.endswith(" (key `captions:a.png`)")]
+        return line.removesuffix(" (key `captions:a.png`)")
+
+    verify_paths([root])
+    assert advice().endswith("is a failed one too: delete that file, then run vision again")
+
+    if where == "under the picture's key":
+        saved.unlink()
+        os.mkfifo(saved)
+        ending = '"extraction failed" in its place'
+    else:
+        os.mkfifo(saved.with_name("other.json"))
+        ending = "is a failed one too: delete that file, then run vision again"
+    with pytest.raises(PreconditionError, match=r"1 failing \(captions 1\)"):
+        soon(lambda: require_deliverable(root))
+    assert advice().endswith(ending)
+    soon(lambda: verify_paths([root]))
+    assert advice().endswith(ending)
+
+
+def test_the_gate_reuses_a_verdict_while_its_saved_captions_hold_the_same(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "book"
+    saved = _failed_picture(root)
+    verify_paths([root])
+    saved.write_bytes(saved.read_bytes())
+    os.utime(saved, (1, 1))
+
+    def _no_rerun(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("re-verified an unchanged document")
+
+    monkeypatch.setattr(_verify, "verify_document", _no_rerun)
+    with pytest.raises(PreconditionError, match=r"1 failing \(captions 1\)"):
+        require_deliverable(root)
 
 
 def test_the_gate_refuses_a_failing_document_and_names_its_verdict(tmp_path: Path) -> None:

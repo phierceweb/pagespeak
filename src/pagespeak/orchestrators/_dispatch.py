@@ -106,7 +106,7 @@ def to_markdown(
         vision_model: Model override (else `config/model_router.yaml`). `claude_code` → `--model`.
         vision_concurrency: Per-image worker-pool size (None → env, else 6).
         vision_cache_only: Use ONLY the on-disk `.vision-cache/` — zero backend
-            calls; uncached images are skipped (caption-only) with a WARNING.
+            calls; uncached images are skipped and keep their source text, with a WARNING.
             ValueError if combined with `diagrams=False`.
         vision_all_images: Caption every file in `images/`, not only the
             pictures the document's text references (fills the cache).

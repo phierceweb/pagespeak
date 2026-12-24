@@ -76,7 +76,7 @@ Shows any phase checkpoint (`raw`, `cleaned`, `normalized`, `repaired`, `structu
 
 ### Image gallery (Images tab)
 
-Thumbnails from `images/`. **Click any thumbnail — or any image inline in the rendered document — ** to open a panel showing the full image alongside its **caption (alt text)**, **diagram type**, and **Mermaid source** (in a copyable code block), looked up from `.vision-cache/<phash>.json` by the image's perceptual hash. Images that haven't been through the vision pass (or are photos/screenshots) show the caption with a "no mermaid" note. Useful for inspecting which images were classified as diagrams vs. photos vs. screenshots, and for grabbing the Mermaid for a specific figure.
+Thumbnails from `images/`. **Click any thumbnail — or any image inline in the rendered document — ** to open a panel showing the full image alongside its **caption (alt text)**, **diagram type**, and **Mermaid source** (in a copyable code block), looked up in `.vision-cache/` by the image's content (see [caching.md](caching.md)). Images that haven't been through the vision pass (or are photos/screenshots) show the caption with a "no mermaid" note. Useful for inspecting which images were classified as diagrams vs. photos vs. screenshots, and for grabbing the Mermaid for a specific figure.
 
 ### Run record (its own tab)
 
@@ -103,14 +103,14 @@ Per-Conversion call count, cost, and cache hits/misses for all jobs run on this 
 Before launching any job that includes the vision phase with `--diagrams` (and without `--vision-cache-only`), the console computes the **cache-miss count**:
 
 ```
-cache misses = (images in images/) − (matching phashes in .vision-cache/)
+cache misses = (images in images/) − (those with a caption in .vision-cache/)
 ```
 
 It shows this before you confirm, e.g.:
 
 > *"40 images · 31 cached · up to 9 live calls on claude_code → up to 9 Max-quota calls ($0)."*
 
-The count is an upper bound: it counts every file in `images/`, while vision captions only the pictures the document's text references. A picture with no perceptual hash, such as an SVG, is never cached, so it counts as a call on every run.
+The count is an upper bound: it counts every file in `images/`, while vision captions only the pictures the document's text references. A file that cannot be read as a picture is never saved, so it counts as a call on every run; so does a picture until a call for it succeeds.
 
 An explicit confirm is required. The confirm dialog also shows the grounded cost estimate for paid backends (~3–5K tokens per image via anthropic/openrouter), priced on the model `config/model_router.yaml` routes vision to on that backend; no estimate is shown when nothing prices that model.
 
@@ -122,7 +122,7 @@ A job submitted with `rerun_from=vision` deletes `.vision-cache/` before it runs
 
 ### Cache-only toggle
 
-The **cache-only toggle** maps to `--vision-cache-only`. It makes cost provably zero: uncached images become caption-only skips (a `vision_cache_only_skipped` WARNING names them in the log). Use it when re-ingesting a document whose images are unchanged and the cache is already populated — all phash hits reuse cached descriptions, no LLM calls are made.
+The **cache-only toggle** maps to `--vision-cache-only`. It makes cost provably zero: uncached images are skipped and keep their source text (a `vision_cache_only_skipped` WARNING names them in the log). Use it when re-ingesting a document whose images are unchanged and the cache is already populated — every hit reuses its cached description, no LLM calls are made.
 
 ## LLM observability
 

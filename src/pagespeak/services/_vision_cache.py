@@ -1,20 +1,19 @@
 """Per-image vision-call cache for resumable single-shot conversion.
 
 Each successful call to a `VisionBackend` is persisted as
-`<cache_dir>/<phash>.json` containing the resulting `Diagram` plus the
+`<cache_dir>/<caption_key>.json` containing the resulting `Diagram` plus the
 backend + model that produced it. On a subsequent run, a matching cache
 entry is loaded and the live backend call is skipped — letting
 `to_markdown()` resume mid-vision after a crash without redoing work.
 
-Cache key is the image's perceptual hash (`compute_phash`), so the same
+The key is a function of the image's content (`caption_key`), so the same
 image at two paths still hits one entry — and the SAME image hits its
 cached description on every later run, **regardless of which backend or
-model produced it**. A diagram description is a function of the image
-(captured by the phash), so switching engines must never silently re-spend
-on images already analysed. `backend`/`model` are recorded for provenance
-(a human can see which engine made a caption) but are NOT a reuse gate; a
-model switch served from cache is surfaced by `warn_on_model_mismatch`,
-never acted on.
+model produced it**. A diagram description is a function of the image, so
+switching engines must never silently re-spend on images already analysed.
+`backend`/`model` are recorded for provenance (a human can see which engine
+made a caption) but are NOT a reuse gate; a model switch served from cache
+is surfaced by `warn_on_model_mismatch`, never acted on.
 
 To force fresh descriptions, delete the cache explicitly — `--rerun-from
 vision` or `pagespeak invalidate <dir> vision`. Tinkering with upstream
@@ -39,7 +38,7 @@ logger = get_logger(__name__)
 def load(cache_path: Path) -> dict[str, Any] | None:
     """Read a cached diagram JSON if present and parseable.
 
-    The cache key is the filename (the image's perceptual hash), so a
+    The cache key is the filename (the image's `caption_key`), so a
     present, well-formed entry is a hit — REGARDLESS of which backend or
     model produced it. The description is a function of the image; reusing
     it is always correct, and switching engines must not silently re-spend
@@ -77,11 +76,10 @@ def write(
 
     `phash` and `source_paths` are inspectability metadata only — lookup
     is filename-keyed so they're never read on cache load. Recording
-    them lets a human open `<phash>.json` and see which image(s) the
-    entry corresponds to without having to recompute every image's
-    perceptual hash. Both are optional for backward compat with callers
-    that haven't been updated; absent fields just don't appear in the
-    JSON.
+    them lets a human open `<caption_key>.json` and see which image(s) the
+    entry corresponds to without having to recompute every image's key.
+    Both are optional for backward compat with callers that haven't been
+    updated; absent fields just don't appear in the JSON.
     """
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     payload: dict[str, Any] = {

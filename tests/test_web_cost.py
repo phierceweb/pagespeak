@@ -1,21 +1,30 @@
 from __future__ import annotations
 
+from PIL import Image
+
 from pagespeak.web._cost import (
     cache_miss_count,
     gate_decision,
     rerun_clears_vision_cache,
     vision_will_run,
 )
+from tests.fixtures.pictures import drawing, picture, save_caption
 
 
 def test_cache_miss_count_unreadable_image_counts_as_miss(tmp_path):
-    # A non-image file must NOT raise (compute_phash raises on it) — it counts
+    # A non-image file must NOT raise (caption_key raises on it) — it counts
     # as an uncached miss, the conservative direction. Guards the live gate
     # against a 500 on an unreadable extracted image.
     (tmp_path / "images").mkdir()
     (tmp_path / "images" / "bad.png").write_bytes(b"not an image")
     res = cache_miss_count(tmp_path)
     assert res == (1, 0, 1)
+
+
+def test_cache_miss_count_oversized_picture_counts_as_miss(tmp_path, monkeypatch):
+    picture(tmp_path / "images" / "huge.png", 0)
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 10)
+    assert cache_miss_count(tmp_path) == (1, 0, 1)
 
 
 def test_vision_will_run_truth_table():
@@ -39,7 +48,7 @@ def test_cache_miss_count_counts(tmp_path, monkeypatch):
     (tmp_path / "images" / "b.png").write_bytes(b"b")
     cache = tmp_path / ".vision-cache"
     cache.mkdir()
-    monkeypatch.setattr(cost, "compute_phash", lambda p: p.stem)
+    monkeypatch.setattr(cost, "caption_key", lambda p: p.stem)
     (cache / "a.json").write_text("{}", encoding="utf-8")
 
     res = cache_miss_count(tmp_path)
@@ -83,7 +92,7 @@ def test_gate_counts_every_image_as_a_miss_when_the_run_clears_the_cache(tmp_pat
     cache = tmp_path / ".vision-cache"
     cache.mkdir()
     (cache / "a.json").write_text("{}", encoding="utf-8")
-    monkeypatch.setattr(cost, "compute_phash", lambda p: p.stem)
+    monkeypatch.setattr(cost, "caption_key", lambda p: p.stem)
 
     d = gate_decision(
         out_dir=tmp_path, will_run=True, backend="openrouter", confirmed=False, cache_cleared=True
@@ -93,13 +102,13 @@ def test_gate_counts_every_image_as_a_miss_when_the_run_clears_the_cache(tmp_pat
 
 
 def test_cache_miss_count_counts_every_file_vision_could_send(tmp_path):
-    """An SVG has no phash, so it is never cached: every run pays for it again."""
     images = tmp_path / "images"
-    images.mkdir()
-    (images / "drawing.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'/>")
+    svg = drawing(images / "drawing.svg")
     (images / "figure.tif").write_bytes(b"not decodable")
     (images / ".DS_Store").write_bytes(b"")
     assert cache_miss_count(tmp_path) == (2, 0, 2)
+    save_caption(tmp_path, svg)
+    assert cache_miss_count(tmp_path) == (2, 1, 1)
 
 
 def test_gate_message_says_up_to(tmp_path, monkeypatch):
@@ -107,7 +116,7 @@ def test_gate_message_says_up_to(tmp_path, monkeypatch):
 
     (tmp_path / "images").mkdir()
     (tmp_path / "images" / "a.png").write_bytes(b"a")
-    monkeypatch.setattr(cost, "compute_phash", lambda p: p.stem)
+    monkeypatch.setattr(cost, "caption_key", lambda p: p.stem)
     d = gate_decision(out_dir=tmp_path, will_run=True, backend="claude_code", confirmed=False)
     assert d.message is not None
     assert "1 images · 0 cached · up to 1 live calls on claude_code" in d.message

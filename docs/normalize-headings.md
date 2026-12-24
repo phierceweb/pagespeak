@@ -123,13 +123,15 @@ bin/run convert textbook.pdf -o ./out \
 
 ### Model selection (LLM mode only)
 
-Heuristic mode ignores model selection. For LLM mode (`llm` or `llm_full`), three layers (highest-precedence first):
+Heuristic mode ignores model selection. For the LLM modes (`llm`, `llm_full`, `llm_dehead`), three layers (highest-precedence first):
 
 1. Explicit `normalize_headings_model="…"` / `--normalize-headings-model …`
-2. `config/model_router.yaml` — `agents.heading_normalize.backends.<backend>.model` for `llm` mode; `agents.heading_normalize_full.backends.<backend>.model` for `llm_full`. The two modes have separate YAML blocks so they can use different models (e.g. a larger-context model for `llm_full` on very large docs).
+2. `config/model_router.yaml` — `agents.heading_normalize.backends.<backend>.model` for `llm`; `agents.heading_normalize_full.backends.<backend>.model` for `llm_full`; `agents.heading_normalize_dehead.backends.<backend>.model` for `llm_dehead`. Each mode has its own YAML block, so each can use its own model (e.g. a larger-context model for `llm_full` on very large docs).
 3. `DEFAULT_NORMALIZE_MODEL` (`claude-haiku-5-5`) — never falls through to the user's interactive Claude Code session model.
 
-The legacy `PAGESPEAK_NORMALIZE_HEADINGS_MODEL` env var is no longer consulted — the YAML is the source of truth and env is reserved for backend selection only. Haiku is plenty for `llm` mode; `llm_full` routes to Opus on every backend (each backend's input cap is in the router file in use: `MODEL_ROUTER_CONFIG`, else `config/model_router.yaml` in the working folder, else the copy packaged as `pagespeak/model_router.yaml`).
+The legacy `PAGESPEAK_NORMALIZE_HEADINGS_MODEL` env var is no longer consulted — the YAML is the source of truth and env is reserved for backend selection only. `llm` routes to Sonnet on Claude Code and the Anthropic API; `llm_full` and `llm_dehead` route to Opus on every backend (each backend's input cap is in the router file in use: `MODEL_ROUTER_CONFIG`, else `config/model_router.yaml` in the working folder, else the copy packaged as `pagespeak/model_router.yaml`).
+
+Claude Opus 5.6 needs 30-day data retention on the Anthropic API. An organization under zero data retention is refused unless Anthropic has cleared it, and the headings keep their extracted levels: set `claude-opus-5-5` in the router file, under both `heading_normalize_full` and `heading_normalize_dehead`, or pass `--normalize-headings-model claude-opus-5-5`.
 
 ## Side files
 

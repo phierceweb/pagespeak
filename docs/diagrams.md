@@ -69,10 +69,10 @@ Three backends, all implementing the same `VisionBackend` Protocol:
 | Backend | Transport | Cost | Typical latency / image | Notes |
 |---|---|---|---|---|
 | `anthropic` | Anthropic SDK | API tokens | ~500 ms | Direct API; supports prompt caching when prompt grows |
-| `claude_code` (default) | `claude --print` subprocess | $0 (uses your Claude Code session) | 1-3 s | Pass `vision_model` to override the session default — strongly recommended (Opus is overkill for image captioning) |
+| `claude_code` (default) | `claude --print` subprocess | $0 (uses your Claude Code session) | several seconds | Captions with Sonnet unless `vision_model` or your router file names another model; never with your interactive session's model |
 | `openrouter` | httpx → openrouter.ai | API tokens (~5-10% markup) | ~600 ms (extra hop) | Multi-provider — Anthropic, Gemini, Llama vision, etc. |
 
-All three return the same `Diagram` shape and use the same prompt.
+All three return the same `Diagram` shape and use the same prompt. Caption SVG drawings on `claude_code`: the Anthropic API and OpenRouter accept PNG, JPEG, GIF and WebP only.
 
 ## The prompt
 
@@ -118,7 +118,7 @@ Many source documents already ship a description for each figure — the `<img>`
 
 The image stays the ground truth — on any conflict the model follows the image, and a wrong identity in the source text is never carried forward (the don't-invent rules still win). This replaced v1's behavior of overwriting *every* alt from the image alone, which downgraded already-good source captions (truncating a complete multi-system figure, or restating a correct one less precisely) while only helping the thin/placeholder ones. The alt map is built by `services/_diagrams.alt_text_by_basename()` and passed to `gather_diagrams(alt_by_basename=…)` by the vision phase.
 
-**Refreshing an existing conversion.** The vision cache is keyed by image phash only — *not* by prompt version, model, or engine (so cached captions are reused across engines — see [caching](caching.md)). Neither a prompt bump nor a model/backend switch auto-invalidates it: to re-caption an already-visioned doc with a new prompt or a stronger model, bust the vision cache explicitly with `--rerun-from vision` (or `pagespeak invalidate <dir> vision`).
+**Refreshing an existing conversion.** The vision cache is keyed by the image only — *not* by prompt version, model, or engine (so cached captions are reused across engines — see [caching](caching.md)). Neither a prompt bump nor a model/backend switch auto-invalidates it: to re-caption an already-visioned doc with a new prompt or a stronger model, bust the vision cache explicitly with `--rerun-from vision` (or `pagespeak invalidate <dir> vision`).
 
 ## Faithful mode (`--preserve-alt`)
 
@@ -130,27 +130,25 @@ The vision LLM still runs and the caption is still **cached** — it is just not
 
 ## Cost
 
-Per-image cost on Claude Haiku 5.5: about $0.001, dominated by the image-token count (which depends on resolution).
+On the Anthropic API an image costs about $0.001 with the default model, Claude Haiku 5.5: a dozen diagrams cost about a cent and fifty about five cents. Resolution and figure density move it. On `claude_code` a call costs $0 and draws on your Claude plan's usage.
 
-At that rate a dozen diagrams cost about a cent and fifty about five cents; resolution and figure density move it.
+On the Anthropic API, `--vision-model claude-sonnet-5-6` costs ~20× more and is more accurate on dense architecture diagrams. A model switch only applies to images **not already cached**: captions are saved by picture, not by model, so re-running a finished conversion under a stronger model is 100% cache hits and changes nothing. Bust the cache first (`--rerun-from vision`) to actually re-analyse.
 
-For larger ingests, override the model: Sonnet costs ~20× more but is meaningfully more accurate on dense architecture diagrams. A model switch only applies to images **not already cached** — the vision cache is phash-keyed, so re-running a finished conversion under a stronger model is 100% cache hits and changes nothing. Bust the cache first (`--rerun-from vision`) to actually re-analyse.
-
-On an already-converted document, switching the model alone changes nothing — every image is served from `.vision-cache/` (keyed by image content, not model), and the run logs one aggregate `vision_cache_model_mismatch` warning naming the cached and active models. To actually re-analyse under the new model, pair the switch with `--rerun-from vision`.
+On an already-converted document, switching the model alone changes nothing: every image is served from `.vision-cache/` (keyed by image content, not model). A switch made with `--vision-model` logs one `vision_cache_model_mismatch` warning. To actually re-analyse under the new model, pair the switch with `--rerun-from vision`.
 
 ## Failure handling
 
 The contract: a single image's failure does not abort the whole ingest.
 
-If `backend.analyze()` raises (network error, parse failure, subprocess exit-code, timeout), the orchestrator catches it, logs at WARNING, and substitutes a `Diagram(caption=f"Image at {name} (extraction failed).", mermaid=None)`. The image stays in the markdown unchanged; only the augmentation is skipped.
+If `backend.analyze()` raises (network error, unparseable reply, subprocess exit code, timeout), the orchestrator catches it and logs at WARNING. The picture stays in the markdown with its source alt text. Where that is missing or very short, the text `Image at <file> (extraction failed).` takes its place, and [`pagespeak verify`](verify.md) fails the document over it.
 
 In the phased pipeline, failed images are **not** written to `.vision-cache`, so re-running the conversion (`pagespeak convert <outdir>`) retries just the failures — already-successful images hit the cache and are not re-called.
 
-If the JSON parser inside `_parse_response()` fails, it returns a "description unavailable" caption rather than crashing. The model very rarely returns malformed JSON, but it happens.
+A reply that cannot be parsed counts as a failed call: it is handled the same way and nothing is saved.
 
 ## Cache-only mode (`--vision-cache-only`)
 
-Pass `--vision-cache-only` (or `vision_cache_only=True` to `to_markdown()`) to restrict the vision pass to the existing `.vision-cache/` and make **zero LLM calls**. This is the enforced form of the phash-keyed cache reuse that the pipeline already applies: instead of falling back to a live call on a miss, it skips the image entirely and substitutes a caption-only entry, logging a `vision_cache_only_skipped` WARNING that names the affected images.
+Pass `--vision-cache-only` (or `vision_cache_only=True` to `to_markdown()`) to restrict the vision pass to the existing `.vision-cache/` and make **zero LLM calls**. This is the enforced form of the cache reuse that the pipeline already applies: instead of making a live call on a miss, it skips the image, which keeps its source text, and logs a `vision_cache_only_skipped` WARNING that names the affected images.
 
 Typical workflow:
 
@@ -165,7 +163,7 @@ pagespeak convert file.docx -o ./out --rerun-from ingest --vision-cache-only
 
 Incompatible with `--no-diagrams` (raises an error at startup — if diagrams are disabled there is nothing for the cache to serve).
 
-Cost: provably $0 / zero-quota. A re-ingest where the source images are unchanged produces only cache hits; any new image (different phash) is a miss that becomes a skip-with-warning rather than a live call.
+Cost: provably $0 / zero-quota. A re-ingest where the source images are unchanged produces only cache hits; any new image is a miss that becomes a skip-with-warning rather than a live call.
 
 ## Tuning the prompt
 

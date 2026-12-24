@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import pw_core.db.connection as conn_mod
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from pagespeak.web import create_app
+from tests.fixtures.pictures import drawing, picture, save_caption
 
 
 def test_detail_rejects_path_traversal(monkeypatch, tmp_path):
@@ -230,17 +232,44 @@ def test_partial_image_detail_shows_caption_and_mermaid(monkeypatch, tmp_path):
         ),
         encoding="utf-8",
     )
-    # The route phashes the image and reads .vision-cache/<phash>.json; pin the
-    # phash so it maps to our fixture cache entry.
+    # The route reads .vision-cache/<caption key>.json; pin the key so it maps to
+    # our fixture cache entry.
     import pagespeak.web.api.partials as partials
 
-    monkeypatch.setattr(partials, "compute_phash", lambda p: "HASH")
+    monkeypatch.setattr(partials, "caption_key", lambda p: "HASH")
 
     r = client.get("/partials/image/doc/a.png")
     assert r.status_code == 200
     assert "A flow of water through the dimmer" in r.text  # caption / alt text
     assert "graph TD" in r.text  # mermaid source
     assert "flowchart" in r.text  # diagram type
+
+
+def test_partial_image_detail_shows_a_saved_svg_caption(monkeypatch, tmp_path):
+    client, conv = _client(monkeypatch, tmp_path)
+    out = conv / "out" / "doc"
+    save_caption(out, drawing(out / "images" / "a.svg"), "A dial with ten marks")
+    (out / "Doc.raw.md").write_text("# raw", encoding="utf-8")
+    assert "A dial with ten marks" in client.get("/partials/image/doc/a.svg").text
+
+
+def test_partial_image_detail_opens_on_a_file_that_is_not_a_picture(monkeypatch, tmp_path):
+    client, conv = _client(monkeypatch, tmp_path)
+    out = conv / "out" / "doc"
+    (out / "images").mkdir(parents=True)
+    (out / "images" / "a.png").write_bytes(b"not an image")
+    (out / "Doc.raw.md").write_text("# raw", encoding="utf-8")
+    assert client.get("/partials/image/doc/a.png").status_code == 200
+
+
+def test_partial_image_detail_opens_on_a_picture_over_the_size_limit(monkeypatch, tmp_path):
+    """Pillow's refusal of one is neither an OSError nor a ValueError."""
+    client, conv = _client(monkeypatch, tmp_path)
+    out = conv / "out" / "doc"
+    picture(out / "images" / "a.png", 0)
+    (out / "Doc.raw.md").write_text("# raw", encoding="utf-8")
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1)
+    assert client.get("/partials/image/doc/a.png").status_code == 200
 
 
 def test_detail_uses_zero_md_with_raw_toggle(monkeypatch, tmp_path):

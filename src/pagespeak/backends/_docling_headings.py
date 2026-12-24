@@ -45,7 +45,8 @@ def enable_heading_hierarchy(opts: Any) -> None:
         logger.warning(
             "docling_heading_hierarchy_unavailable "
             "installed docling has no heading_hierarchy_options; "
-            "upgrade to docling>=2.109 — continuing with flat heading levels"
+            "upgrade with pip install 'pagespeak[pdf]' — "
+            "continuing with flat heading levels"
         )
         return
     from docling.datamodel.pipeline_options import HeadingHierarchyOptions

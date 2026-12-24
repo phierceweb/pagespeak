@@ -59,6 +59,11 @@ def _show_record(record: convictions.Record) -> None:
         typer.echo(f"    resolved: {record.get('resolved_time')} by {record.get('resolved_by')}")
 
 
+def _no_such_doc(doc: str, named: Sequence[str]) -> str:
+    message = f"no record names the document {doc!r}"
+    return f"{message}; on record: {', '.join(named)}" if named else message
+
+
 def _read_folded(log: Path) -> list[convictions.Record]:
     try:
         return convictions.fold(convictions.read_lines(log))
@@ -145,7 +150,10 @@ def register(app: typer.Typer) -> None:
     ) -> None:
         records = _read_folded(convictions.log_path())
         if doc is not None:
+            named = sorted({r["doc"] for r in records if isinstance(r.get("doc"), str)})
             records = [r for r in records if r.get("doc") == doc]
+            if not records:
+                typer.echo(_no_such_doc(doc, named))
         open_records = [r for r in records if r.get("status") != convictions.RESOLVED]
         for record in records if include_resolved else open_records:
             _show_record(record)

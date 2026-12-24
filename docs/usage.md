@@ -18,7 +18,7 @@ result = to_markdown(
     output_dir=Path("./out"),
     diagrams=True,
     vision_cache_only=False,        # True → vision reads only .vision-cache/; zero LLM calls; skips uncached images
-    vision_model=None,             # default → claude-haiku-5-5
+    vision_model=None,             # None → the backend's model in the router file (Sonnet on claude_code)
     force_ocr=False,               # PDF-only; force OCR even on text-bearing PDFs
     cleanup="basic",               # "off" | "basic" | "aggressive"
     cross_refs="keep",             # "keep" | "strip" | "remap" — [label](#page-X-Y) refs
@@ -104,7 +104,7 @@ Either way, when the target output dir holds a `.pagespeak-run.json` from a prev
 | `--vision-model` | from `config/model_router.yaml` (`agents.vision.backends.<backend>.model`) | Override the model. For `claude_code`, always fires as `--model` to `claude --print` (never falls through to the user's session model). The legacy `$PAGESPEAK_VISION_MODEL` env var is no longer consulted — edit the YAML for non-CLI overrides. |
 | `--vision-concurrency` | `6` (`$PAGESPEAK_VISION_CONCURRENCY`) | Per-image worker pool size. Lower for `claude_code` on small boxes; higher when network-bound. |
 | `--vision-all-images` | off | Caption every file in `images/`, including pictures cleanup removed from the text. By default vision captions only the pictures the document references. Use it to fill `.vision-cache/` so a later cleanup re-run that keeps more pictures (a tighter `--decoration-hamming-distance`) runs `--vision-cache-only` at no cost. Never inherited. |
-| `--vision-cache-only` | off | Vision uses only the existing `.vision-cache/`; zero LLM calls. Uncached images are skipped (caption-only) with a `vision_cache_only_skipped` warning naming them. Incompatible with `--no-diagrams`. Guarantees $0/zero-quota on re-ingest of a doc whose images are unchanged. |
+| `--vision-cache-only` | off | Vision uses only the existing `.vision-cache/`; zero LLM calls. Uncached images are skipped and keep their source text, with a `vision_cache_only_skipped` warning naming them. No vision backend is started, so it needs no `claude` command and no API key. Incompatible with `--no-diagrams`. Guarantees $0/zero-quota on re-ingest of a doc whose images are unchanged. |
 | `--preserve-alt` | off | Faithful mode: keep each figure's existing alt text **verbatim** and only append a Mermaid block (for diagrams). The caption is still computed and cached but not injected, so the same run can be re-emitted enriched with no re-vision. Use to add structure without modifying a source's alt text (e.g. contributing back to a publisher). Composes with `--diagrams`; a no-op under `--no-diagrams`. See [diagrams.md](diagrams.md#faithful-mode---preserve-alt). |
 | `--force-ocr` / `--no-force-ocr` | off | PDF only — force surya OCR even on text-bearing PDFs |
 | `--device` | (auto) | PDF only — `cpu` / `mps` / `cuda`. Set to `cpu` to dodge the surya/MPS crash on Apple Silicon (see below). |
@@ -131,7 +131,7 @@ Either way, when the target output dir holds a `.pagespeak-run.json` from a prev
 | `--preset` | none | Curated config bundle: `rag-default` / `flat` / `textbook` / `archival` / `qti`. Per-flag CLI args win over preset values. See [docs/presets.md](presets.md). |
 | `--normalize-headings` / `--no-normalize-headings` | off | Fix flattened chapter+subsection levels (textbook-style PDFs). See [docs/normalize-headings.md](normalize-headings.md). |
 | `--normalize-headings-mode` | `heuristic` | `heuristic` (default — fast, free, deterministic), `llm` (headers-only LLM), `llm_full` (LLM with body anchors — for badly-flattened textbooks), `llm_dehead` (same payload; drops junk headings but never changes a level — for a doc whose hierarchy is already correct), or `auto` (pick `heuristic`/`llm_full` per-document from a $0 heading-shape signal; see [normalize-headings.md](normalize-headings.md#auto-mode)). |
-| `--normalize-headings-model` | from `config/model_router.yaml` (`agents.heading_normalize{,_full}.backends.<backend>.model`) | LLM-mode only. The legacy `$PAGESPEAK_NORMALIZE_HEADINGS_MODEL` env var is no longer consulted — edit the YAML for non-CLI overrides. |
+| `--normalize-headings-model` | from `config/model_router.yaml` (`agents.heading_normalize{,_full,_dehead}.backends.<backend>.model`) | LLM-mode only. The legacy `$PAGESPEAK_NORMALIZE_HEADINGS_MODEL` env var is no longer consulted — edit the YAML for non-CLI overrides. |
 | `--normalize-headings-backend` | `claude_code` (or the `PAGESPEAK_HEADING_NORMALIZE_*_BACKEND` env vars) | LLM-mode only. Backend for the heading-normalize calls: `claude_code`, `anthropic` or `openrouter`. Sets `PAGESPEAK_HEADING_NORMALIZE_BACKEND`, `_FULL_BACKEND` and `_DEHEAD_BACKEND` for the run, so it applies to every normalize mode. Never inherited from a run record. |
 | `--strip-frontmatter` / `--no-strip-frontmatter` | preset-controlled | DOCX template-frontmatter strip (TOC anchors, revision-history table, `<Project Name>` placeholders). |
 | `--provenance` / `--no-provenance` | preset-controlled (on for `rag-default`) | Emit **rich** output provenance frontmatter on the whole-doc markdown **and every section file**: source tags (`source_type` / `source_label` / `source_file`) + `doc_title` + per-section locators `section_title`, `section_path` (the ancestor-heading breadcrumb), `section_number`, `heading_level` — so a multi-source RAG DB can tag and locate each chunk. With no `--source-label`, the label is auto-derived from the cleaned filename stem; `source_type` is omitted from the block unless `--source-type` is given. Off → output is byte-for-byte frontmatter-free. Setting `--source-type`/`--source-label` also turns it on. Re-tag an existing conversion cheaply with `--from split --preset rag-default`. Distinct from `--strip-frontmatter` (which strips *input* frontmatter). On by default for a first conversion of a file staged beside a pagespring `manifest.json` ([caching.md](caching.md) § "First-conversion defaults from a pagespring manifest"). |
@@ -144,7 +144,7 @@ Either way, when the target output dir holds a `.pagespeak-run.json` from a prev
 
 Conversion writes `<output_dir>/<stem>.md` (from the library layer, so `to_markdown()` consumers get it too) plus `<output_dir>/images/`. With `--split-sections`, also `<output_dir>/sections/`.
 
-Side files for re-test ergonomics: the stage checkpoints (`<stem>.raw.md`, `.cleaned.md`, `.normalized.md`, `.repaired.md`, `.structured.md`, `.visioned.md`), `.vision-cache/<phash>.json` (per-image vision cache), `.heading-normalize-cache/<hash>.json` (LLM-mode normalize cache), `.pagespeak-run.json` (resolved config + counts). See [docs/caching.md](caching.md).
+Side files for re-test ergonomics: the stage checkpoints (`<stem>.raw.md`, `.cleaned.md`, `.normalized.md`, `.repaired.md`, `.structured.md`, `.visioned.md`), `.vision-cache/<key>.json` (per-image vision cache), `.heading-normalize-cache/<hash>.json` (LLM-mode normalize cache), `.pagespeak-run.json` (resolved config + counts). See [docs/caching.md](caching.md).
 
 ## Project script wrappers
 
@@ -229,7 +229,8 @@ to_markdown("scan.pdf", output_dir="./out", diagrams=False)
 ```python
 to_markdown(
     "architecture-diagrams.pdf", output_dir="./out",
-    vision_model="claude-sonnet-5-5",   # ~20× cost, better on dense diagrams
+    vision_backend="anthropic",
+    vision_model="claude-sonnet-5-6",   # ~20× the default's cost, better on dense diagrams
 )
 ```
 
@@ -248,12 +249,10 @@ bin/run convert textbook.pdf -o ./out --vision-concurrency 16
 ### Iterate cost-free with Claude Code as the vision backend
 
 ```bash
-pagespeak convert manual.pdf -o ./out \
-    --vision-backend claude_code \
-    --vision-model claude-haiku-5-5
+pagespeak convert manual.pdf -o ./out --vision-backend claude_code
 ```
 
-Caveats: ~1–3s per image (vs ~500ms direct Anthropic). `vision_model` always fires as `--model` to `claude --print` — a missing override resolves to Haiku, never to your interactive session's Sonnet/Opus. The `claude` binary must be on PATH.
+Caveats: several seconds per image (vs ~500ms direct Anthropic). A model is always passed to `claude --print` as `--model`: Sonnet, unless `--vision-model` or your router file names another; never your interactive session's model. The `claude` binary must be on PATH.
 
 ### Route through OpenRouter for unified billing
 
@@ -413,14 +412,14 @@ The detail page for each conversion shows:
 
 ### Cost gate
 
-Before any job that includes vision with `--diagrams` (and not `--vision-cache-only`), the console computes the cache-miss count — images in `images/` minus matching phashes in `.vision-cache/` — and shows it explicitly:
+Before any job that includes vision with `--diagrams` (and not `--vision-cache-only`), the console computes the cache-miss count — images in `images/` minus those with a caption in `.vision-cache/` — and shows it explicitly:
 
 > *"40 images · 31 cached · up to 9 live calls on claude_code → up to 9 Max-quota calls ($0)."*
 
 An explicit confirm is required before the job starts. The count is an upper bound: vision captions only the pictures the text references.
 
 - **Vision backend defaults to `claude_code` ($0)**. Selecting a paid backend (anthropic / openrouter) shows a grounded $ estimate (~3–5K tokens/image) with a louder warning. There is no silent switch to a paid backend.
-- The **cache-only toggle** (`--vision-cache-only`) makes cost provably zero — uncached images become caption-only skips.
+- The **cache-only toggle** (`--vision-cache-only`) makes cost provably zero: uncached images are skipped and keep their source text.
 - If the cache state cannot be determined, the UI says so rather than quoting "cheap".
 
 ### LLM observability

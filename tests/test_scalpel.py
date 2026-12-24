@@ -7,6 +7,7 @@ import pytest
 
 from pagespeak.services import _scalpel as sc
 from pagespeak.services._heading_normalize import _apply_normalization, _extract_headings
+from pagespeak.services._toc import regenerate_toc
 
 DOC = """# Manual
 
@@ -289,6 +290,99 @@ def _random_edits(rng: random.Random, *, once_per_line: bool) -> tuple[str, list
         rewritten |= numbers
         md, entries = edited, entries + [_entry(c) for c in changes]
     return md, entries
+
+
+_AFTER_CONTENTS = """# Manual
+
+## Table of Contents
+
+| Setup | 3 |
+| Care | 9 |
+
+## Setup
+
+- a step
+- another step
+
+## A heading of more than eight words is never taken for an entry
+
+## Care
+
+text
+"""
+
+
+_LONG_AFTER_CONTENTS = (
+    "## Table of Contents\n\n- x\n## This heading ends the list and runs past eight words\n\nt\n"
+)
+_HEADINGS_NEAR_CONTENTS = [
+    (md, h.text, h.line_index)
+    for md in (_AFTER_CONTENTS, _LONG_AFTER_CONTENTS)
+    for h in _extract_headings(md)
+]
+
+
+@pytest.mark.parametrize(("md", "text", "at"), _HEADINGS_NEAR_CONTENTS)
+def test_dehead_is_refused_exactly_where_the_rebuild_would_drop_the_line(
+    md: str, text: str, at: int
+) -> None:
+    lines = md.splitlines(keepends=True)
+    by_hand = "".join(lines[:at] + [text + "\n"] + lines[at + 1 :])
+    dropped = text not in regenerate_toc(by_hand).splitlines()
+    assert dropped == (text == "Setup")
+    if dropped:
+        with pytest.raises(sc.ScalpelRefusal, match=r"line 8 .*table of contents"):
+            sc.edit(md, "dehead", text)
+    else:
+        assert sc.edit(md, "dehead", text)[0] == by_hand
+
+
+@pytest.mark.parametrize(
+    ("text", "refused"),
+    [
+        ("- Press the button and wait for it to stop.", True),
+        ("1. Press the button and wait for it to stop.", True),
+        ("| Press the button and wait for it to stop. | 4 |", True),
+        ("Setup of the unit before its first use each day .....", True),
+        ("Setup and care of the unit in daily use 12", True),
+        ("one two three four five six seven eight", True),
+        ("It ends here.", False),
+        ("Does it end?", False),
+        ("one two three four five six seven eight nine", False),
+    ],
+)
+def test_dehead_after_a_contents_list_follows_what_the_rebuild_would_drop(
+    text: str, refused: bool
+) -> None:
+    md = f"## Table of Contents\n\n- x\n\n## {text}\n\nbody text that ends the list here.\n"
+    by_hand = md.replace(f"## {text}\n", f"{text}\n")
+    assert (text not in regenerate_toc(by_hand).splitlines()) == refused
+    if refused:
+        with pytest.raises(sc.ScalpelRefusal, match="table of contents"):
+            sc.edit(md, "dehead", text)
+    else:
+        assert sc.edit(md, "dehead", text)[0] == by_hand
+
+
+@pytest.mark.parametrize(("op", "moved"), [("promote", "# Setup"), ("demote", "### Setup")])
+def test_the_heading_after_the_contents_list_can_still_be_raised_and_lowered(
+    op: str, moved: str
+) -> None:
+    edited, _ = sc.edit(_AFTER_CONTENTS, op, "Setup")
+    assert edited.splitlines()[7] == moved
+
+
+def test_dehead_all_is_refused_whole_when_one_pick_ends_the_contents_list() -> None:
+    md = "## Table of Contents\n\n- x\n\n## Note\n\ntext\n\n## Note\n"
+    with pytest.raises(sc.ScalpelRefusal, match="table of contents"):
+        sc.edit(md, "dehead", "Note", every=True)
+    assert sc.edit(md, "dehead", "Note", occurrence=2)[0].endswith("\nNote\n")
+
+
+def test_replay_leaves_a_heading_that_dehead_would_now_refuse() -> None:
+    entry = {"text": "Setup", "occurrence": 1, "old_level": 2, "new_level": 0, "subtree": False}
+    assert sc.replay(_AFTER_CONTENTS, [entry]) == (_AFTER_CONTENTS, [sc.NO_MATCH])
+    assert sc.replay(_AFTER_CONTENTS, [{**entry, "text": "Care"}])[1] == [sc.APPLIED]
 
 
 def test_replay_over_the_regenerated_text_remakes_any_run_of_edits() -> None:

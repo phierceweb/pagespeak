@@ -93,6 +93,21 @@ def test_add_records_a_file_that_was_not_returned(
     assert (record["rank"], record["collection"]) == (None, None)
 
 
+def test_add_finds_a_working_file_by_its_delivered_copy(
+    conversions: Path, section: Path, monkeypatch
+) -> None:
+    working = conversions / "out" / "mixer" / "sections" / "routing.md"
+    working.parent.mkdir(parents=True)
+    working.write_text("# Routing\n")
+    _fake_qmd(monkeypatch, ["/other/a.md", str(section.resolve())])
+    result = runner.invoke(app, ["convict", "add", "q", "--expected", str(working)])
+    assert result.exit_code == 0, result.output
+    lines = result.output.splitlines()
+    assert lines[1].endswith("← expected") and "(rank 2 of 10)" in lines[-1]
+    (record,) = _log(conversions)
+    assert (record["rank"], record["doc"], record["expected"]) == (2, "mixer", str(working))
+
+
 def test_add_no_search_records_without_running_qmd(
     conversions: Path, section: Path, monkeypatch
 ) -> None:
@@ -203,6 +218,36 @@ def test_list_doc_names_one_document(conversions: Path, section: Path) -> None:
     assert second["id"] in other.output and other.output.splitlines()[-1] == "1 open"
     mixer = runner.invoke(app, ["convict", "list", "--doc", "mixer"])
     assert second["id"] not in mixer.output and mixer.output.strip() == "0 open"
+
+
+def test_list_doc_says_so_when_no_record_names_the_document(
+    conversions: Path, section: Path
+) -> None:
+    empty = runner.invoke(app, ["convict", "list", "--doc", "mixr"])
+    assert empty.exit_code == 0, empty.output
+    assert empty.output.splitlines() == ["no record names the document 'mixr'", "0 open"]
+    _seed(conversions, section)
+    for extra in ([], ["--all"]):
+        result = runner.invoke(app, ["convict", "list", "--doc", "mixr", *extra])
+        assert result.exit_code == 0, result.output
+        assert result.output.splitlines()[0] == (
+            "no record names the document 'mixr'; on record: mixer, other-doc"
+        )
+        assert len(result.output.splitlines()) == 2
+
+
+def test_list_doc_reads_past_records_that_name_no_document(conversions: Path) -> None:
+    log = conversions / "convictions.jsonl"
+    cv.append(log, {"id": "aaaa1111", "status": "open", "query": "q"})
+    cv.append(log, {"id": "bbbb2222", "status": "open", "doc": 5})
+    unnamed = runner.invoke(app, ["convict", "list", "--doc", "mixr"])
+    assert unnamed.output.splitlines() == ["no record names the document 'mixr'", "0 open"]
+    for number, name in enumerate(["zeta", "alpha", "mid", "beta"]):
+        cv.append(log, {"id": f"cccc000{number}", "status": "open", "doc": name})
+    named = runner.invoke(app, ["convict", "list", "--doc", "mixr"])
+    assert named.output.splitlines()[0] == (
+        "no record names the document 'mixr'; on record: alpha, beta, mid, zeta"
+    )
 
 
 def test_list_with_no_log_reports_none_open(conversions: Path) -> None:

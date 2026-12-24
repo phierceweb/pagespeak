@@ -123,7 +123,7 @@ flowchart TD
 | `anthropic` | Direct API; fastest | `ANTHROPIC_API_KEY` |
 | `openrouter` | Multi-provider unified billing (Gemini, Llama vision, …) | `OPENROUTER_API_KEY` |
 
-The default model is Claude Haiku 5.5 — $0 on the default `claude_code` backend, or about $0.001 per image on a paid backend. See [docs/diagrams.md](https://github.com/phierceweb/pagespeak/blob/main/docs/diagrams.md) for backend mechanics, prompt versioning, and failure handling.
+The default model depends on the backend: Claude Sonnet on `claude_code`, Claude Haiku 5.5 on `anthropic` (about $0.001 per image) and Gemini 3.8 Flash on `openrouter`. See [docs/diagrams.md](https://github.com/phierceweb/pagespeak/blob/main/docs/diagrams.md) for backend mechanics, prompt versioning, and failure handling.
 
 Vision output is best-effort. A diagram's Mermaid is a model's *reading* of the image — usually faithful for clean structural figures, but it can be approximate or wrong on dense, hand-drawn, or low-resolution ones, and a confidently-wrong caption is worse than none. pagespeak keeps the original image beside every block, biases the prompt toward caption-only when a figure isn't cleanly structural, and for critical content you should spot-check the Mermaid against the source rather than trust it blindly. The worked examples report the real per-figure hit rate (e.g. organs named for 7 of 11 body systems), not a perfect one.
 

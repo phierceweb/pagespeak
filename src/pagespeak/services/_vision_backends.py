@@ -30,8 +30,6 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-DEFAULT_VISION_MODEL = "claude-haiku-5-5"
-
 # Per-image `claude --print` timeout — distinct from the whole-doc
 # heading-normalize timeout (`PAGESPEAK_CLAUDE_CODE_TIMEOUT_S`, 1800s).
 CLAUDE_CODE_TIMEOUT_S_DEFAULT = 120
@@ -54,8 +52,8 @@ VisionBackendName = Literal["anthropic", "claude_code", "openrouter"]
 class VisionBackend(Protocol):
     """Anything that can take an image path and return a `Diagram`.
 
-    The optional ``phash`` kwarg carries the already-computed perceptual hash
-    for the tracking row; its ``None`` default keeps ``analyze(img)`` valid.
+    The optional ``phash`` kwarg carries the image's caption key for the
+    tracking row; its ``None`` default keeps ``analyze(img)`` valid.
     """
 
     def analyze(
@@ -67,7 +65,7 @@ class VisionBackend(Protocol):
     ) -> Diagram: ...
 
 
-# --- Anthropic backend (default) --------------------------
+# --- Anthropic backend --------------------------------------------
 
 
 class AnthropicVisionBackend:
@@ -160,16 +158,15 @@ class AnthropicVisionBackend:
 class ClaudeCodeVisionBackend:
     """Routes vision calls through the local `claude --print` CLI.
 
-    $0 per call (active Claude Code session), ~1-3s per image vs ~500ms direct
-    API, needs the `claude` binary on PATH. Transport is pw-core's
-    `ClaudeCodeClient`, which runs the subprocess with `--safe-mode` by default
-    so the cwd project's CLAUDE.md/skills can't hijack a caption.
+    $0 per call (active Claude Code session), several seconds per image, needs
+    the `claude` binary on PATH. Transport is pw-core's `ClaudeCodeClient`,
+    which runs the subprocess with `--safe-mode` by default so the cwd
+    project's CLAUDE.md/skills can't hijack a caption.
 
-    Model resolution: explicit `model=` > YAML (bundled default: haiku);
-    the resolved model is always passed as `--model` — **never None**.
-    Cost protection: without `--model`, `claude --print` uses the interactive
-    session model (Sonnet/Opus on Max), and a 1000-image pass would quietly
-    burn a day's quota.
+    Model resolution: explicit `model=` > YAML; the resolved model is always
+    passed as `--model` — **never None**. Cost protection: without `--model`,
+    `claude --print` uses the interactive session's model, and a 1000-image
+    pass on Opus would quietly burn a day's quota.
     """
 
     def __init__(

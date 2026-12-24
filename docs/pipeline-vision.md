@@ -4,10 +4,10 @@ Runs each picture the document references through a vision model and embeds the 
 
 ## What it does
 
-1. **Gather** — for each image: compute its phash, look it up in `<outdir>/.vision-cache/<phash>.json`, and on a miss fire one backend call. Calls fan out across a thread pool (`vision_concurrency`, default 6). One image's failure is non-fatal — it yields a caption-only result and the pass continues.
+1. **Gather** — for each image: compute its key (its phash; for an SVG, a hash of the file), look it up in `<outdir>/.vision-cache/<key>.json`, and on a miss fire one backend call. Calls fan out across a thread pool (`vision_concurrency`, default 6). One image's failure is non-fatal: the pass continues, and the picture keeps its source text or shows a line saying the call failed ([diagrams.md](diagrams.md#failure-handling)).
 2. **Inject** — rewrite the markdown, matching cached results to image references by basename and inserting the caption + Mermaid block.
 
-Backends (`vision_backend`): `claude_code` (default — local `claude --print`, $0/call), `anthropic` (direct API), `openrouter`. Default model is Claude Haiku 5.5.
+Backends (`vision_backend`), each with its own default model: `claude_code` (default — local `claude --print`, $0/call; Sonnet), `anthropic` (direct API; Claude Haiku 5.5), `openrouter` (Gemini 3.8 Flash).
 
 ## When it runs
 
@@ -20,7 +20,7 @@ Backends (`vision_backend`): `claude_code` (default — local `claude --print`, 
 
 ## Outputs
 
-`<stem>.visioned.md` — the post-inject + post-TOC checkpoint, always written (even when vision/TOC were no-ops) so `--from split` can run from the real post-vision state. The other persisted artifact is the content-keyed cache `.vision-cache/<phash>.json` — keyed by image phash ONLY; the `backend`/`model` in each entry are provenance, never a reuse gate.
+`<stem>.visioned.md` — the post-inject + post-TOC checkpoint, always written (even when vision/TOC were no-ops) so `--from split` can run from the real post-vision state. The other persisted artifact is the content-keyed cache `.vision-cache/<key>.json` — keyed by the image ONLY; the `backend`/`model` in each entry are provenance, never a reuse gate.
 
 ## Position
 

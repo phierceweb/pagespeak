@@ -1,9 +1,9 @@
 """`pagespeak verify`: run every check on a converted document, write its verdict.
 
 Also the `deliver` gate: a document whose verdict fails is not handed off.
-The gate reuses the last verdict while the document's fingerprint (its output
-files, captions, accept list and run record) is unchanged, and ignores
-`delivery_match` — delivering is what brings a stale delivery up to date.
+The gate reuses the last verdict while the document's `fingerprint` is
+unchanged, and ignores `delivery_match` — delivering is what brings a stale
+delivery up to date.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from pw_foundation.utils.hashing import content_hash
 from ._deliver import is_delivered
 from ._run_record import RUN_RECORD_FILENAME
 from ._source_map import SOURCE_MAP_FILENAME, SourceMap, read_source_map
+from ._source_pdf import readable_sha256
 from ._verify_captions import (
     check_captions,
     check_doubting_captions,
@@ -29,7 +30,7 @@ from ._verify_captions import (
 from ._verify_delivery import check_delivery
 from ._verify_doc import VerifyDoc, default_in_dir, delivery_dir, find_documents
 from ._verify_finding import CheckResult, VerifyFinding, finding_key
-from ._verify_output import check_image_links, check_orphan_images, phash_by_image
+from ._verify_output import caption_keys_by_image, check_image_links, check_orphan_images
 from ._verify_pictures import min_dropped_ink
 from ._verify_source import locate_pdf, source_checks
 from ._verify_split import check_split
@@ -64,12 +65,13 @@ def _fingerprinted_files(doc: VerifyDoc) -> list[Path]:
 
 
 def fingerprint(doc: VerifyDoc, source: Path | None) -> str:
-    """A digest of everything a verdict depends on except the delivered copy,
-    including the bytes of the source PDF it was checked against (None: none was found)."""
+    """The digest a stored verdict is reused under; `source` is the PDF it was
+    checked against (None: none was found). The delivered copy is left out."""
     from .. import __version__
 
     cache = doc.root / ".vision-cache"
-    captions = sorted(p.name for p in cache.glob("*.json")) if cache.is_dir() else []
+    saved = sorted(cache.glob("*.json")) if cache.is_dir() else []
+    captions = [(p.name, readable_sha256(p)) for p in saved]
     files = [
         (p.relative_to(doc.root).as_posix(), file_sha256(p)) for p in _fingerprinted_files(doc)
     ]
@@ -111,7 +113,7 @@ def verify_document(
 ) -> Verdict:
     """Run every check on one document; `in_dir` is where to look for its source PDF
     (default `default_in_dir`). Writes nothing."""
-    phashes = phash_by_image(doc)
+    caption_keys = caption_keys_by_image(doc)
     smap, map_problem = _source_map(doc)
     located = locate_pdf(doc, smap, in_dir or default_in_dir(doc.root))
     results = [
@@ -119,8 +121,8 @@ def verify_document(
         check_orphan_images(
             doc, pictures=None if smap is None else {p.image for p in smap.pictures}
         ),
-        check_captions(doc, phashes),
-        check_shared_captions(doc, phashes),
+        check_captions(doc, caption_keys),
+        check_shared_captions(doc, caption_keys),
         check_doubting_captions(doc),
         check_split(doc),
         check_structure(doc),

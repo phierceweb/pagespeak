@@ -1,7 +1,7 @@
 """Verify checks on a document's picture captions.
 
 Captions are looked up the way the vision pass stores them: by the picture's
-perceptual hash in `.vision-cache/`. After vision, a picture's alt text IS its
+caption key in `.vision-cache/`. After vision, a picture's alt text IS its
 caption, so doubts are read from the master's alts.
 """
 
@@ -14,7 +14,9 @@ from ._image_refs import parse_image_refs
 from ._verify_doc import VerifyDoc
 from ._verify_finding import CheckResult, VerifyFinding, finding_key
 from ._verify_output import is_remote, local_target
+from ._vision_cache import load
 from ._vision_inject import alt_text_by_basename
+from ._vision_parse import failure_in_caption
 
 _PRE_VISION_SUFFIXES = (
     ".structured.md",
@@ -121,24 +123,46 @@ def describes_picture(alt: str) -> bool:
     return len(words) >= 2 or (len(words) == 1 and not _identifiers(text))
 
 
-def check_captions(doc: VerifyDoc, phashes: dict[Path, str | None]) -> CheckResult:
+def _saved_caption_clause(saved: Path) -> str:
+    """The end of a failed caption's finding: what the file under the picture's key holds."""
+    name = f".vision-cache/{saved.name}"
+    try:
+        caption = (load(saved) or {}).get("caption")
+    except (ValueError, RecursionError):  # not UTF-8, or JSON past the parser's limits
+        caption = None
+    if not isinstance(caption, str) or not caption.strip():
+        return f"; its saved caption is {name}"
+    if failure_in_caption(caption) is not None:
+        return f"; its saved caption, {name}, is a failed one too: delete that file, then run vision again"
+    return (
+        f"; {name} holds a caption the text does not show: rebuild the text from the saved captions"
+    )
+
+
+def check_captions(doc: VerifyDoc, caption_keys: dict[Path, str | None]) -> CheckResult:
     """Every picture the master shows has a caption: a vision-cache entry, or
-    source alt text that describes it (a publisher's alt is a caption)."""
+    source alt text that describes it (a publisher's alt is a caption). A picture
+    shown with the text a failed vision call leaves has none, whatever is saved."""
     if (reason := _vision_skip(doc)) is not None:
         return CheckResult("captions", skipped=reason)
     cache = doc.root / ".vision-cache"
     shown = _shown_alts(doc)
     findings: list[VerifyFinding] = []
-    for path, phash in phashes.items():
+    for path, caption_key in caption_keys.items():
         key = finding_key("captions", path.name)
         where = (
             path.relative_to(doc.root).as_posix() if path.is_relative_to(doc.root) else str(path)
         )
         alt = shown.get(path, "")
-        if phash is None:
+        saved = caption_key is not None and (cache / f"{caption_key}.json").is_file()
+        if (failure := failure_in_caption(alt)) is not None:
+            held = _saved_caption_clause(cache / f"{caption_key}.json") if saved else ""
+            message = f'picture has no caption: the text shows "{failure}" in its place{held}'
+            findings.append(VerifyFinding("captions", key, where, message))
+        elif caption_key is None:
             message = "could not read this picture to look up its caption"
             findings.append(VerifyFinding("captions", key, where, message, blocking=False))
-        elif not (cache / f"{phash}.json").is_file() and not describes_picture(alt):
+        elif not saved and not describes_picture(alt):
             message = f"picture has no caption: no vision caption, and its alt text ({alt.strip()[:60]!r}) does not describe it"
             findings.append(VerifyFinding("captions", key, where, message))
     return CheckResult("captions", tuple(findings))
@@ -156,10 +180,10 @@ def _pre_vision_alts(doc: VerifyDoc) -> dict[str, str] | None:
     return alt_text_by_basename(path.read_text(encoding="utf-8", errors="replace"))
 
 
-def check_shared_captions(doc: VerifyDoc, phashes: dict[Path, str | None]) -> CheckResult:
+def check_shared_captions(doc: VerifyDoc, caption_keys: dict[Path, str | None]) -> CheckResult:
     """Pictures the master shows under one caption that names the number of
     only some of their titles ("Table 4.3" on the Table 4.4 picture). The cache
-    holds one caption per picture hash, and a caption opens with the title its
+    holds one caption per caption key, and a caption opens with the title its
     picture was given; two descriptions of one photo share it harmlessly."""
     if (reason := _vision_skip(doc)) is not None:
         return CheckResult("shared_captions", skipped=reason)
@@ -169,12 +193,12 @@ def check_shared_captions(doc: VerifyDoc, phashes: dict[Path, str | None]) -> Ch
             "shared_captions", skipped="no pre-vision checkpoint holds each picture's own title"
         )
     shown = _shown_alts(doc)
-    by_hash: dict[str, list[Path]] = {}
-    for path, phash in phashes.items():
-        if phash is not None:
-            by_hash.setdefault(phash, []).append(path)
+    by_key: dict[str, list[Path]] = {}
+    for path, caption_key in caption_keys.items():
+        if caption_key is not None:
+            by_key.setdefault(caption_key, []).append(path)
     findings: list[VerifyFinding] = []
-    for paths in by_hash.values():
+    for paths in by_key.values():
         if len({shown.get(p) for p in paths}) > 1:
             continue  # each still shows its own text
         titles: dict[str, str] = {}

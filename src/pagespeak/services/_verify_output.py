@@ -1,6 +1,6 @@
 """Verify checks on a document's picture files: links that point nowhere and
-files nothing shows; also each shown picture's perceptual hash, which the
-caption checks look captions up by.
+files nothing shows; also each shown picture's caption key, which the caption
+checks look captions up by.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from pathlib import Path
 
 from pw_foundation.log import get_logger
 
-from ..utils._phash import compute_phash
+from ..utils._caption_key import caption_key
 from ._deliver import is_delivered
 from ._image_refs import EXTERNAL_SCHEMES, parse_image_refs, ref_paths
 from ._verify_doc import VerifyDoc
@@ -124,16 +124,16 @@ def check_orphan_images(doc: VerifyDoc, *, pictures: set[str] | None) -> CheckRe
     return CheckResult("orphan_images", tuple(findings))
 
 
-def phash_by_image(doc: VerifyDoc) -> dict[Path, str | None]:
-    """Each local picture the master shows → its perceptual hash (None: unreadable)."""
+def caption_keys_by_image(doc: VerifyDoc) -> dict[Path, str | None]:
+    """Each local picture the master shows → its caption key (None: unreadable)."""
     out: dict[Path, str | None] = {}
     for ref in parse_image_refs(doc.master_text):
         path = local_target(doc.master, ref.target)
         if path is None or not path.exists() or path in out:
             continue
         try:
-            out[path] = compute_phash(path)
-        except (OSError, ValueError) as exc:  # a vector or damaged picture has no phash
-            logger.debug("verify_phash_failed path=%s error=%s", path, exc)
+            out[path] = caption_key(path)
+        except (OSError, ValueError) as exc:  # a damaged picture has no key
+            logger.debug("verify_caption_key_failed path=%s error=%s", path, exc)
             out[path] = None
     return out

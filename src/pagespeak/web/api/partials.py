@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 
-from pagespeak.utils._phash import compute_phash
+from pagespeak.utils._caption_key import caption_key
 from pagespeak.web._config import WebConfig
 from pagespeak.web._scan import PHASES, get_conversion, safe_out_dir
 
@@ -88,20 +88,18 @@ async def phase_strip(request: Request, dir_name: str) -> HTMLResponse:
 
 def _image_vision(out_dir: Path, name: str) -> dict[str, Any]:
     """Caption + mermaid + diagram_type for one extracted image, read from the
-    vision cache by the image's phash (the same key the pipeline writes)."""
+    vision cache by the image's caption key (the same key the pipeline writes)."""
     info: dict[str, Any] = {"caption": None, "mermaid": None, "diagram_type": None}
     img = out_dir / "images" / name
     if not img.is_file():
         return info
     try:
-        phash = compute_phash(img)
+        key = caption_key(img)
     except Exception:
-        return info
-    if not phash:
         return info
     from pagespeak.services import _vision_cache
 
-    data = _vision_cache.load(out_dir / ".vision-cache" / f"{phash}.json")
+    data = _vision_cache.load(out_dir / ".vision-cache" / f"{key}.json")
     if data:
         info.update(
             caption=data.get("caption"),

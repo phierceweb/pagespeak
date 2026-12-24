@@ -112,9 +112,10 @@ def _edit(
 ) -> None:
     path = _structured(out)
     before = _read(path)
+    record = None
     try:
         if conviction is not None:
-            convictions.find_open(convictions.log_path(), conviction)
+            record = convictions.find_open(convictions.log_path(), conviction)
         after, changes = scalpel.edit(
             before, op, text, occurrence=occurrence, line=line, every=every, levels=levels,
             subtree=subtree,
@@ -129,14 +130,16 @@ def _edit(
         return
     atomic_write_bytes(path, after.encode("utf-8"))
     scalpel_log.append(out, changes, conviction=conviction, version=_version())
-    typer.echo(
-        f"changed {len(changes)} heading(s) in {path}; logged in {scalpel_log.log_path(out)}"
-    )
-    if conviction is not None:
+    moved = len({number for change in changes for number, _, _ in change.lines})
+    typer.echo(f"changed {moved} heading(s) in {path}; logged in {scalpel_log.log_path(out)}")
+    if conviction is not None and record is not None:
         convictions.resolve(
             convictions.log_path(), conviction, by=f"scalpel {op}", version=_version()
         )
-        typer.echo(f"resolved conviction {conviction}")
+        doc, folder = record.get("doc"), Path(os.path.abspath(out)).name
+        typer.echo(f"resolved conviction {conviction}: {record.get('query')!r} ({doc})")
+        if doc != folder:
+            typer.echo(f"note: that record names the document {doc!r}; this folder is {folder!r}")
     typer.echo(_rebuild_hint(out))
 
 

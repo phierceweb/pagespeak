@@ -8,6 +8,7 @@ Self-contained — depends only on pw-foundation / pw-core + models, so there is
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +33,17 @@ class VisionParseError(Exception):
 # "Figure 3") — fall through to the marked failure token instead.
 _FALLBACK_ALT_MIN_CHARS = 12
 
+_CALL_FAILED = "extraction failed"
+_NO_PARSE = "description unavailable"
+_FAILURE_RE = re.compile(rf"Image at .+ \(({_CALL_FAILED}|{_NO_PARSE})\)\.")
+
+
+def failure_in_caption(text: str) -> str | None:
+    """What went wrong ("extraction failed"), when `text` is what a failed vision
+    call leaves in a caption's place; None for any other text."""
+    match = _FAILURE_RE.fullmatch(text.strip())
+    return match.group(1) if match else None
+
 
 def _failure_caption(image_path: Path, original_alt: str) -> str:
     """Caption for an image whose vision call failed or returned an
@@ -42,7 +54,7 @@ def _failure_caption(image_path: Path, original_alt: str) -> str:
     alt = original_alt.strip()
     if len(alt) >= _FALLBACK_ALT_MIN_CHARS:
         return alt
-    return f"Image at {image_path.name} (extraction failed)."
+    return f"Image at {image_path.name} ({_CALL_FAILED})."
 
 
 def _build_diagram(
@@ -96,7 +108,7 @@ def _parse_response(text: str, image_path: Path) -> dict[str, Any]:
     return {
         "is_diagram": False,
         "diagram_type": None,
-        "caption": f"Image at {image_path.name} (description unavailable).",
+        "caption": f"Image at {image_path.name} ({_NO_PARSE}).",
         "mermaid": None,
         "parse_failed": True,
     }

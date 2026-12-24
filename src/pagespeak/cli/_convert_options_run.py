@@ -32,8 +32,8 @@ VISION_CACHE_ONLY = typer.Option(
     "--vision-cache-only",
     help=(
         "Vision uses ONLY the existing .vision-cache/ and makes zero LLM "
-        "calls. Uncached images are skipped (caption-only) with a warning "
-        "naming them. Guarantees $0 / zero quota when re-ingesting an "
+        "calls. Uncached images are skipped and keep their source text, with "
+        "a warning naming them. Guarantees $0 / zero quota when re-ingesting an "
         "edited document whose images are unchanged. Incompatible with "
         "--no-diagrams."
     ),

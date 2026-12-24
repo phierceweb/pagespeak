@@ -343,7 +343,7 @@ class StructurePhase:
 
 
 class VisionPhase:
-    """Vision gather + inject (cached by phash) + TOC regen."""
+    """Vision gather + inject (captions cached by picture) + TOC regen."""
 
     name = "vision"
 

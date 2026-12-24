@@ -3,8 +3,8 @@
 Encodes the cost-safety + caching rules:
 vision defaults to ``claude_code`` ($0); any live vision call needs an
 explicit confirm; a *paid* backend with an unknown image count is blocked
-(no ungrounded estimate). Cache misses are computed per-image by phash, the
-same key the pipeline uses.
+(no ungrounded estimate). Cache misses are computed per image by the caption
+key the pipeline uses.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from pagespeak.services._image_files import image_files
-from pagespeak.utils._phash import compute_phash
+from pagespeak.utils._caption_key import caption_key
 
 _PHASE_ORDER = {
     "ingest": 0,
@@ -43,32 +43,30 @@ def vision_will_run(
 def cache_miss_count(out_dir: Path) -> tuple[int, int, int] | None:
     """Return ``(images, cached, misses)`` or ``None`` if no images extracted yet.
 
-    A miss is an image whose perceptual hash has no ``.vision-cache/<phash>.json``.
+    A miss is a file vision could send that has no ``.vision-cache/<caption_key>.json``.
     """
-    # Every file vision could send: an SVG or other picture with no phash is never
-    # cached, so it is a live call on every run.
     images = image_files(out_dir / "images")
     if not images:
         return None
     cache_dir = out_dir / ".vision-cache"
     cached = 0
     for img in images:
-        phash = _safe_phash(img)
-        if phash and (cache_dir / f"{phash}.json").is_file():
+        key = _safe_caption_key(img)
+        if key and (cache_dir / f"{key}.json").is_file():
             cached += 1
     return (len(images), cached, len(images) - cached)
 
 
-def _safe_phash(img: Path) -> str | None:
-    """Perceptual hash of ``img``, or ``None`` if it can't be read.
+def _safe_caption_key(img: Path) -> str | None:
+    """``caption_key`` of ``img``, or ``None`` if it can't be read.
 
-    ``compute_phash`` raises on an unreadable/non-image file. An image
-    whose hash can't be computed has no cache entry by definition, so it
-    counts as a *miss* — the conservative (more-confirm, never-underestimate)
-    direction the cost gate wants. A bad image must never 500 the gate.
+    ``caption_key`` raises on an unreadable/non-image file. An image with no
+    key has no cache entry by definition, so it counts as a *miss* — the
+    conservative (more-confirm, never-underestimate) direction the cost gate
+    wants. A bad image must never 500 the gate.
     """
     try:
-        return compute_phash(img)
+        return caption_key(img)
     except Exception:
         return None
 

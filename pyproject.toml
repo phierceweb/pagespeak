@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pagespeak"
-version = "0.28.0"
+version = "0.29.0"
 description = "Convert PDF, Word, and other documents into retrieval-ready markdown — one document or a whole corpus, diagrams turned to Mermaid."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -28,9 +28,9 @@ dependencies = [
     "beautifulsoup4>=4.12",
     "markdownify>=0.13",
     "markitdown[docx,pptx,xlsx,outlook]>=0.1.6,<0.2",
-    "pw-foundation~=1.1",
+    "pw-foundation~=1.2",
     # pw-core's phash refuses the image formats whose decoders carry CVEs in the pdf extra's Pillow 10.4.
-    "pw-core[tracking,llm]~=1.2",
+    "pw-core[tracking,llm]~=1.3",
     # Not via pw-core[image-phash]: its Pillow>=12.3 floor can't co-install with
     # marker-pdf's Pillow<11 (pdf extra). 10.4 is the last release under that cap.
     "ImageHash>=4.3.2",
@@ -44,10 +44,10 @@ dependencies = [
 
 [project.optional-dependencies]
 pdf = [
-    # Docling, the default PDF reader. >=2.109 for heading-level inference incl.
-    # the PDF-bookmark signal (`--heading-hierarchy`): a bare >=2.0 resolves to
-    # a pre-feature release on a fresh install, and levels then come out flat.
-    "docling>=2.109",
+    # Docling, the default PDF reader. >=2.109: older releases don't read heading
+    # levels from PDF bookmarks. <2.158: from there a heading with no bookmark is
+    # levelled by its numbering, and sections land under the wrong parent.
+    "docling>=2.109,<2.158",
     "pypdfium2>=4.30,<6",
 ]
 pdf-marker = [
@@ -61,7 +61,7 @@ pdf-marker = [
 ]
 pdf-docling = [
     # A second name for `pdf`.
-    "docling>=2.109",
+    "docling>=2.109,<2.158",
     "pypdfium2>=4.30,<6",
 ]
 docx-structured = [

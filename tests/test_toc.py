@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from pagespeak.services._toc import regenerate_toc
+import pytest
+
+from pagespeak.services._toc import contents_block, regenerate_toc
 
 
 def test_regenerate_toc_replaces_broken_table() -> None:
@@ -223,3 +225,53 @@ def test_regenerate_toc_still_consumes_a_list_style_toc() -> None:
     out = regenerate_toc(raw)
     assert "- Introduction 3" not in out
     assert "- [Introduction](#introduction)" in out
+
+
+_LONG = "Press the button and wait for it to stop"
+
+
+@pytest.mark.parametrize(
+    ("line", "contents"),
+    [
+        (f"- {_LONG}.", True),
+        (f"* {_LONG}.", True),
+        (f"+ {_LONG}.", True),
+        (f"1. {_LONG}.", True),
+        (f"2) {_LONG}.", True),
+        (f"| {_LONG}. | 4 |", True),
+        (f"{_LONG} .....", True),
+        (f"{_LONG} \u00b7\u00b7\u00b7", True),
+        (f"{_LONG} ___", True),
+        (f"{_LONG} 1234", True),
+        (f"{_LONG} 12345", False),
+        (f"{_LONG} A-12", False),
+        (f"{_LONG} ..", False),
+        ("one two three four five six seven eight", True),
+        ("one two three four five six seven eight nine", False),
+        ("It ends here.", False),
+        ("Does it end?", False),
+        ("Stop!", False),
+    ],
+)
+def test_a_line_stays_in_the_contents_block_only_when_it_is_contents_shaped(
+    line: str, contents: bool
+) -> None:
+    lines = ["# Doc", "", "## Table of Contents", "", "- First", line, "", "## Setup", "", "body"]
+    assert contents_block(lines) == (2, 6 if contents else 5)
+
+
+@pytest.mark.parametrize(
+    ("lines", "block"),
+    [
+        (["## Table of Contents", "", "- One", "  ", "", "## Setup"], (0, 3)),
+        (["## Table of Contents", "", "## Setup"], (0, 1)),
+        (["## Table of Contents", "It ends here.", "", "## Setup"], (0, 1)),
+        (["## Table of Contents", "- One", "```", "## Setup", "```"], (0, 2)),
+        (["## Table of Contents", "- One", ""], (0, 2)),
+        (["```", "## Table of Contents", "```", "# Contents", "- One"], None),
+    ],
+)
+def test_the_contents_block_runs_from_its_heading_to_the_first_line_kept(
+    lines: list[str], block: tuple[int, int] | None
+) -> None:
+    assert contents_block(lines) == block

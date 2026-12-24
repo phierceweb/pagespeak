@@ -17,6 +17,7 @@ from pw_foundation.utils.env import resolve_str
 
 from ..utils._jsonl import append_record, read_numbered
 from ._qmd_search import SearchHit
+from ._verify_doc import delivery_dir
 
 LOG_FILENAME = "convictions.jsonl"
 OPEN, RESOLVED = "open", "resolved"
@@ -47,6 +48,17 @@ def doc_folder(section_file: Path) -> Path:
         if (candidate / _SECTIONS_INDEX).is_file():
             return candidate.parent
     return candidates[0].parent if candidates else section_file.parent
+
+
+def delivered_copy(section_file: Path) -> Path | None:
+    """The copy `deliver` made of a section file in a working folder
+    (`…/out/<doc>/…` → `…/delivery/<doc>/…`), when it is there."""
+    doc = doc_folder(section_file)
+    delivery = delivery_dir(doc)
+    if delivery is None:
+        return None
+    copy = delivery / section_file.relative_to(doc)
+    return copy if os.path.isfile(copy) else None
 
 
 def rank_of(expected: Path, hits: Sequence[SearchHit]) -> int | None:
@@ -80,6 +92,12 @@ def new_record(
     real = expected.resolve()
     # The document is named as typed: a delivery link keeps its own name.
     typed = Path(os.path.abspath(expected))
+    rank = None
+    if hits is not None:
+        rank = rank_of(real, hits)
+        copy = delivered_copy(typed) if rank is None else None
+        if copy is not None:
+            rank = rank_of(copy, hits)
     return {
         "id": _new_id(taken_ids),
         "time": _utc_now(),
@@ -91,7 +109,7 @@ def new_record(
         "collection": collection,
         "k": k,
         "searched": hits is not None,
-        "rank": rank_of(real, hits) if hits is not None else None,
+        "rank": rank,
         "results": [asdict(hit) for hit in hits or ()],
         "cause": cause,
         "note": note,

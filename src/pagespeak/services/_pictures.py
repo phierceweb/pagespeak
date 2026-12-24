@@ -14,7 +14,7 @@ from pathlib import Path
 from PIL import Image, UnidentifiedImageError
 from pw_foundation.exceptions import InvalidInputError
 
-from ..utils._phash import compute_phash
+from ..utils._caption_key import caption_key
 from ._image_files import image_files
 from ._source_map import read_source_map
 from ._verify_captions import describes_picture, pre_vision_checkpoint
@@ -68,10 +68,10 @@ def _size(path: Path) -> tuple[int, int] | None:
 
 def _captioned(path: Path, cache: Path) -> bool:
     try:
-        phash = compute_phash(path)
-    except (OSError, ValueError, Image.DecompressionBombError):  # a vector or damaged picture
+        key = caption_key(path)
+    except (OSError, ValueError, Image.DecompressionBombError):  # a damaged picture
         return False
-    return (cache / f"{phash}.json").is_file()
+    return (cache / f"{key}.json").is_file()
 
 
 def _picture_checks(doc: VerifyDoc, in_dir: Path | None) -> tuple[CheckResult, ...]:

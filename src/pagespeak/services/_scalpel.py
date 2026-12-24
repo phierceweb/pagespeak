@@ -14,6 +14,7 @@ from pw_foundation.exceptions import InvalidInputError
 
 from ._fences import fence_flags
 from ._heading_normalize import _extract_headings, _HeadingRecord
+from ._toc import contents_block
 
 Operation = Literal["promote", "demote", "dehead"]
 PLAIN_LINE = 0
@@ -59,12 +60,13 @@ def edit(
 ) -> tuple[str, list[Change]]:
     """Move the heading whose text is exactly `text`.
 
-    `every` moves each heading line with that text, one after another, so each
-    `Change` can be replayed on its own in the order given.
+    `every` moves each heading line with that text. Each `Change` can be
+    replayed on its own in the order given.
 
     Raises:
-        ScalpelRefusal: no such heading, several with nothing to pick one, or
-            a move past level 1 or 6.
+        ScalpelRefusal: no such heading, several with nothing to pick one, a
+            move past level 1 or 6, or a `dehead` of the heading that ends the
+            contents block.
     """
     if every and (occurrence is not None or line is not None):
         raise ScalpelRefusal("--all changes every heading line with this text; drop the pick")
@@ -80,12 +82,18 @@ def edit(
     else:
         picks = [_pick(matches, occurrence, line)]
     changes: list[Change] = []
+    moved: set[int] = set()
     for pick in picks:
         headings = _extract_headings(md)
         target = [h for h in headings if h.text == text][pick - 1]
+        if target.line_index + 1 in moved:  # under --subtree, with a pick above it
+            continue
         holding = [index for index, _ in _holding(md, text, headings)]
         new_level = _new_level(op, target, levels)
         md, rewritten = _move(md, headings, target, new_level, subtree=subtree)
+        moved.update(number for number, _, _ in rewritten)
+        if op == "dehead":
+            _refuse_a_contents_entry(md, target)
         changes.append(
             Change(
                 op=op,
@@ -107,7 +115,8 @@ def replay(md: str, entries: Sequence[Mapping[str, Any]]) -> tuple[str, list[str
 
     An entry's line is the one at its occurrence among the lines holding its
     text. It is applied when that line is a heading at the level the entry
-    moved it from, and already in place when it is at the level moved to.
+    moved it from and `edit` would still make the move, and already in place
+    when it is at the level moved to.
     """
     statuses: list[str] = []
     for entry in entries:
@@ -122,13 +131,15 @@ def replay(md: str, entries: Sequence[Mapping[str, Any]]) -> tuple[str, list[str
             elif level == old_level and level != PLAIN_LINE:
                 target = next(h for h in headings if h.line_index == index)
                 try:
-                    md, _ = _move(
+                    moved, _ = _move(
                         md, headings, target, entry["new_level"], subtree=bool(entry.get("subtree"))
                     )
-                except ScalpelRefusal:  # a heading under it would now pass level 1 or 6
+                    if entry["new_level"] == PLAIN_LINE:
+                        _refuse_a_contents_entry(moved, target)
+                except ScalpelRefusal:  # `edit` would refuse it now
                     pass
                 else:
-                    status = APPLIED
+                    md, status = moved, APPLIED
         statuses.append(status)
     return md, statuses
 
@@ -167,6 +178,18 @@ def _new_level(op: Operation, target: _HeadingRecord, levels: int) -> int:
             f"line, use `pagespeak scalpel dehead`"
         )
     return new_level
+
+
+def _refuse_a_contents_entry(edited: str, target: _HeadingRecord) -> None:
+    """A plain line inside the contents block goes when the rebuild writes its
+    own contents list over the block."""
+    block = contents_block(edited.splitlines())
+    if block is not None and block[0] < target.line_index < block[1]:
+        raise ScalpelRefusal(
+            f"line {target.line_index + 1} comes straight after the table of contents: as a "
+            "plain line it can be taken for a contents entry when the document is rebuilt, and "
+            "the rebuild's own contents list is then written over it. Leave it a heading"
+        )
 
 
 def _move(

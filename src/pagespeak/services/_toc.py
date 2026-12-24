@@ -7,7 +7,7 @@ parser already extracted produces a markdown bullet list that's both
 human-readable and machine-parseable.
 
 This is a stitch-time concern — it needs the whole document to walk every
-heading. Lives in its own module so `_stitch.py` stays under budget.
+heading.
 """
 
 from __future__ import annotations
@@ -33,12 +33,8 @@ _SENTENCE_RE = re.compile(r"[.!?]\s*$")
 
 
 def _is_toc_block_line(line: str) -> bool:
-    """Whether a line belongs to the contents block rather than the body.
-
-    The block used to run to the next heading, so a manual placing safety copy
-    between its contents and the first section had that copy replaced along with
-    the table. Prose ends the block; only contents-shaped lines extend it.
-    """
+    """Whether a line belongs to the contents block rather than the body:
+    prose ends the block, only contents-shaped lines extend it."""
     s = line.strip()
     if not s:
         return True
@@ -48,25 +44,20 @@ def _is_toc_block_line(line: str) -> bool:
     return len(s.split()) <= 8 and not _SENTENCE_RE.search(s)
 
 
-def regenerate_toc(markdown: str) -> str:
-    """Replace whatever's between the `## Table of Contents` heading and the
-    next heading with a bullet list of the document's actual headings.
-
-    No-op if no Table-of-Contents heading is present in the markdown.
-    """
-    lines = markdown.splitlines()
+def contents_block(lines: list[str]) -> tuple[int, int] | None:
+    """The lines `regenerate_toc` replaces, as (contents heading, end): the
+    heading's index and the index of the first line kept after it. None when
+    there is no contents heading."""
     fenced = fence_flags(lines)
-
     toc_idx = next(
         (i for i, line in enumerate(lines) if not fenced[i] and _TOC_HEADING_RE.match(line)),
         None,
     )
     if toc_idx is None:
-        return markdown
+        return None
 
     # A fence bounds the block too: crossing one swallows a document whose
-    # remaining headings all sit inside it. Body prose bounds it as well — see
-    # `_is_toc_block_line`.
+    # remaining headings all sit inside it.
     block_end = len(lines)
     for i in range(toc_idx + 1, len(lines)):
         if fenced[i] or _ANY_HEADING_RE.match(lines[i]) or not _is_toc_block_line(lines[i]):
@@ -75,7 +66,21 @@ def regenerate_toc(markdown: str) -> str:
     # don't carry the blank run that preceded the terminator into the new block
     while block_end - 1 > toc_idx and not lines[block_end - 1].strip():
         block_end -= 1
-    next_heading_idx = block_end
+    return toc_idx, block_end
+
+
+def regenerate_toc(markdown: str) -> str:
+    """Replace the contents block under the `## Table of Contents` heading
+    (`contents_block`) with a bullet list of the document's actual headings.
+
+    No-op if no Table-of-Contents heading is present in the markdown.
+    """
+    lines = markdown.splitlines()
+    fenced = fence_flags(lines)
+    block = contents_block(lines)
+    if block is None:
+        return markdown
+    toc_idx, next_heading_idx = block
 
     entries: list[tuple[int, str, str]] = []  # (depth, title, slug)
     for i in range(next_heading_idx, len(lines)):
@@ -90,9 +95,8 @@ def regenerate_toc(markdown: str) -> str:
             continue
         entries.append((len(m.group(1)), title, heading_slug(line)))
 
-    # Indent relative to the SHALLOWEST heading present, so a doc whose top
-    # heading is H2 (no H1) still renders a flat top-level list rather than one
-    # nested under a nonexistent H1.
+    # Indent from the shallowest heading present, so a doc whose top heading
+    # is H2 still renders a flat top-level list.
     min_depth = min((d for d, _, _ in entries), default=1)
     bullets: list[str] = []
     for depth, title, slug in entries:

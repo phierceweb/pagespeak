@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -99,6 +100,89 @@ def test_rank_finds_the_file_under_another_name(delivered: Path) -> None:
         SearchHit(rank=2, file=str(delivered), score=0.8, title=None),
     ]
     assert cv.rank_of(delivered.resolve(), hits) == 2
+
+
+@pytest.fixture
+def working(tmp_path: Path) -> Path:
+    """A section file in a working folder under `out`, its delivered copy in a
+    collection behind a delivery link, and another document's file of the same
+    name. Returns the working file."""
+    for doc in ("out/mixer", "collection/manuals/mixer", "collection/manuals/other"):
+        (tmp_path / doc / "sections" / "ch1").mkdir(parents=True)
+        (tmp_path / doc / "sections" / "INDEX.md").write_text("index\n")
+        (tmp_path / doc / "sections" / "ch1" / "knee.md").write_text("# Knee\n")
+    (tmp_path / "delivery").mkdir()
+    (tmp_path / "delivery" / "mixer").symlink_to(
+        tmp_path / "collection" / "manuals" / "mixer", target_is_directory=True
+    )
+    return tmp_path / "out" / "mixer" / "sections" / "ch1" / "knee.md"
+
+
+def test_a_working_file_is_found_by_its_delivered_copy(working: Path, tmp_path: Path) -> None:
+    manuals = tmp_path / "collection" / "manuals"
+    copy = manuals / "mixer" / "sections" / "ch1" / "knee.md"
+    hits = [
+        SearchHit(rank=1, file=str(manuals / "other" / "sections" / "ch1" / "knee.md"), score=1.0, title=None),
+        SearchHit(rank=2, file=str(copy.resolve()), score=0.8, title=None),
+    ]  # fmt: skip
+    record = _record(working, hits)
+    assert (record["rank"], record["doc"]) == (2, "mixer")
+    assert record["expected"] == str(working) and record["expected_path"] == str(working.resolve())
+    assert cv.gold_fixture([record], description="d")["queries"][0]["expected_files"] == [
+        "mixer/sections/ch1/knee.md"
+    ]
+
+
+def test_a_working_file_has_no_rank_when_only_another_documents_file_comes_back(
+    working: Path, tmp_path: Path
+) -> None:
+    other = tmp_path / "collection" / "manuals" / "other" / "sections" / "ch1" / "knee.md"
+    hits = [SearchHit(rank=1, file=str(other), score=1.0, title=None)]
+    assert _record(working, hits)["rank"] is None
+
+
+def test_a_working_file_with_no_delivered_copy_has_no_rank(working: Path, tmp_path: Path) -> None:
+    copy = tmp_path / "delivery" / "mixer" / "sections" / "ch1" / "knee.md"
+    hits = [SearchHit(rank=1, file=str(copy), score=1.0, title=None)]
+    copy.unlink()
+    assert _record(working, hits)["rank"] is None
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads a folder whatever its mode")
+def test_a_delivery_folder_that_cannot_be_read_gives_no_rank(working: Path, tmp_path: Path) -> None:
+    delivered_to = tmp_path / "collection" / "manuals" / "mixer"
+    hits = [SearchHit(rank=1, file="/elsewhere/knee.md", score=1.0, title=None)]
+    delivered_to.chmod(0)
+    try:
+        assert _record(working, hits)["rank"] is None
+    finally:
+        delivered_to.chmod(0o755)
+
+
+@pytest.mark.parametrize("layout", ["a section folder named out", "a linked working folder"])
+def test_a_delivered_copy_is_found_from_the_path_as_typed(tmp_path: Path, layout: str) -> None:
+    built = tmp_path / ("work/build" if "linked" in layout else "out/mixer")
+    chapter = "out" if "named out" in layout else "ch1"
+    for doc in (built, tmp_path / "delivery" / "mixer"):
+        (doc / "sections" / chapter).mkdir(parents=True)
+        (doc / "sections" / "INDEX.md").write_text("index\n")
+        (doc / "sections" / chapter / "knee.md").write_text("# Knee\n")
+    if "linked" in layout:
+        (tmp_path / "out").mkdir()
+        (tmp_path / "out" / "mixer").symlink_to(built, target_is_directory=True)
+    typed = tmp_path / "out" / "mixer" / "sections" / chapter / "knee.md"
+    copy = tmp_path / "delivery" / "mixer" / "sections" / chapter / "knee.md"
+    hits = [SearchHit(rank=1, file=str(copy), score=1.0, title=None)]
+    assert _record(typed, hits)["rank"] == 1
+
+
+def test_the_working_file_itself_outranks_its_delivered_copy(working: Path, tmp_path: Path) -> None:
+    copy = tmp_path / "collection" / "manuals" / "mixer" / "sections" / "ch1" / "knee.md"
+    hits = [
+        SearchHit(rank=1, file=str(copy), score=1.0, title=None),
+        SearchHit(rank=2, file=str(working), score=0.8, title=None),
+    ]
+    assert _record(working, hits)["rank"] == 2
 
 
 def test_a_new_id_avoids_the_ids_already_taken(delivered: Path, monkeypatch) -> None:

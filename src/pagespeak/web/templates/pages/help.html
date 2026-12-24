@@ -100,7 +100,7 @@
       <li>The vision backend defaults to <span class="mono">claude_code</span>, which is <strong>$0</strong> (it draws on your Claude Max plan rather than a paid API).</li>
       <li>Before any live vision run, a confirmation card shows the exact <strong>cache-miss count</strong> — e.g. <em>"40 images · 31 cached · up to 9 live calls"</em> — and you must confirm.</li>
       <li>A <strong>paid</strong> backend is <strong>blocked</strong> when the image count isn't known yet (the document hasn't been ingested), so you never approve an un-estimable spend. Run ingest first, then vision.</li>
-      <li>Descriptions are cached by the image's content (perceptual hash), so re-running an unchanged document is free — switching engines or tinkering with other phases reuses the cache.</li>
+      <li>Descriptions are cached by the image's content, so re-running an unchanged document is free — switching engines or tinkering with other phases reuses the cache.</li>
     </ul>
   </section>
 

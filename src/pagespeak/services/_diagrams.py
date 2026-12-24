@@ -7,7 +7,7 @@ half (`inject_diagrams`, `alt_text_by_basename`) lives in
 `_vision_inject.py`. This module owns the per-pass orchestration
 (`gather_diagrams`, concurrency, cache-miss detection) and the
 `enrich_with_diagrams` wrapper. Backend + injection names are re-exported
-below so the public + test surface is unchanged.
+below.
 """
 
 from __future__ import annotations
@@ -22,9 +22,6 @@ from pw_foundation.utils.env import resolve_int
 from ..models._models import Diagram, IngestResult
 from ._vision_backends import (
     CLAUDE_CODE_TIMEOUT_S_DEFAULT as CLAUDE_CODE_TIMEOUT_S_DEFAULT,
-)
-from ._vision_backends import (
-    DEFAULT_VISION_MODEL as DEFAULT_VISION_MODEL,
 )
 from ._vision_backends import (
     AnthropicVisionBackend as AnthropicVisionBackend,
@@ -102,14 +99,14 @@ def _resolve_concurrency(concurrency: int | None) -> int:
 def _process_one_image(
     image_path: Path,
     *,
-    backend: VisionBackend,
+    backend: VisionBackend | None,
     backend_name: VisionBackendName,
     model: str | None,
     cache_dir: Path | None,
     cache_only: bool = False,
     original_alt: str = "",
 ) -> tuple[Diagram | None, bool, bool, bool, str | None]:
-    """Phash → cache lookup → backend call (on miss) → cache write.
+    """Caption key → cache lookup → backend call (on miss) → cache write.
 
     Pure per-image work — no shared state, safe to run concurrently across
     a thread pool. Returns `(diagram, was_cache_hit, was_backend_failure,
@@ -119,26 +116,22 @@ def _process_one_image(
     model-mismatch warning. `diagram` is None for a cache-only skip:
     no handoff entry, so inject leaves the ref's authored alt untouched.
     """
-    # compute phash up front so it's available both for the
-    # vision-cache key AND the per-call tracking write. Cheap relative
-    # to the LLM call; we want every `llm_runs` row tagged with the
-    # phash so calls can be back-referenced to a specific image without
-    # an out-of-band lookup.
+    # The key first: it names the saved caption and tags the call's `llm_runs` row.
     cache_path: Path | None = None
-    cache_phash: str | None = None
+    cache_key: str | None = None
     try:
-        from ..utils._phash import compute_phash
+        from ..utils._caption_key import caption_key
 
-        cache_phash = compute_phash(image_path)
+        cache_key = caption_key(image_path)
     except Exception as e:  # pragma: no cover — defensive
         logger.warning("vision_phash_compute_failed path=%s error=%s", image_path, e)
-        cache_phash = None
+        cache_key = None
 
-    if cache_dir is not None and cache_phash is not None:
+    if cache_dir is not None and cache_key is not None:
         try:
             from . import _vision_cache as vcache
 
-            cache_path = cache_dir / f"{cache_phash}.json"
+            cache_path = cache_dir / f"{cache_key}.json"
             hit = vcache.load(cache_path)
             if hit is not None:
                 diagram = vcache.diagram_from_cache(hit, image_path)
@@ -149,17 +142,15 @@ def _process_one_image(
             cache_path = None
 
     if cache_only:
-        # Enforced zero-call mode: a miss is skipped, never sent to the model —
-        # and produces NO diagram, so the figure keeps its authored alt verbatim
-        # (a skip placeholder must never ship as content).
+        # A miss is skipped, never sent to the model, and yields no diagram: the
+        # figure keeps its authored alt (a skip placeholder must never ship).
         return None, False, False, True, None
 
+    assert backend is not None  # built by `gather_diagrams` unless cache_only
     try:
-        diagram = backend.analyze(image_path, phash=cache_phash, original_alt=original_alt)
+        diagram = backend.analyze(image_path, phash=cache_key, original_alt=original_alt)
     except Exception as e:
-        # A failed call OR an unparseable reply (VisionParseError). Both fall
-        # back to the source alt (a real description) and are NOT cached, so a
-        # re-run re-attempts rather than freezing a placeholder on disk.
+        # A failed call or an unparseable reply is not cached, so a re-run tries again.
         event = (
             "vision_response_unparseable"
             if isinstance(e, VisionParseError)
@@ -187,7 +178,7 @@ def _process_one_image(
                 diagram=diagram,
                 backend=backend_name,
                 model=model,
-                phash=cache_phash,
+                phash=cache_key,
                 source_paths=[image_path.name],
             )
         except Exception as e:
@@ -201,29 +192,19 @@ def _any_cache_miss(
     *,
     cache_dir: Path | None,
 ) -> bool:
-    """True if ANY image would require a live backend call — i.e. is not
-    already in the per-phash cache.
-
-    When every image is a cache hit, the gather makes ZERO API calls, so
-    the auth preflight is pointless. Gating the preflight on this lets a
-    fully-cached run succeed with absent/invalid credentials (e.g. reusing
-    a prior backend's cache after its key was revoked) instead of failing
-    on an auth check it never needed. Cache hits are engine-independent
-    (keyed by image phash), so a prior backend's cache satisfies this run.
-    Short-circuits on the first miss, so a doc with real work pays at most
-    one extra phash.
-    """
+    """True if any image would need a live backend call, i.e. is not already
+    in the caption cache (whichever backend wrote it). Stops at the first miss."""
     if cache_dir is None:
         return True  # no cache → every image is a live call
-    from ..utils._phash import compute_phash
+    from ..utils._caption_key import caption_key
     from . import _vision_cache as vcache
 
     for image_path in images:
         try:
-            phash = compute_phash(image_path)
+            key = caption_key(image_path)
         except Exception:
-            return True  # can't phash → can't confirm a hit → treat as work
-        if vcache.load(cache_dir / f"{phash}.json") is None:
+            return True  # no key → can't confirm a hit → treat as work
+        if vcache.load(cache_dir / f"{key}.json") is None:
             return True
     return False
 
@@ -248,18 +229,15 @@ def gather_diagrams(
     alt_by_basename: dict[str, str] | None = None,
 ) -> dict[str, Diagram]:
     """Pure side-file producer for the vision pass. Calls the backend on
-    every image (or hits the per-phash cache), writes sidecars, returns
+    every image (or hits the caption cache), writes sidecars, returns
     a `{basename: Diagram}` map. Does NOT mutate any markdown.
 
-    This is the split that makes single-shot match the chunked
-    pipeline's gather/assemble model. Pair with `inject_diagrams()` to
-    rewrite a markdown stream with the gathered captions + Mermaid
-    blocks. The dict is the only handoff between gather and inject —
-    safe to compute concurrently with other side-file producers
-    (e.g. `gather_normalize_levels()`).
+    Pair with `inject_diagrams()` to rewrite a markdown stream with the
+    gathered captions + Mermaid blocks. The dict is the only handoff
+    between gather and inject.
 
     `cache_dir`, if given, is used as a per-image checkpoint store:
-    each successful call writes `<cache_dir>/<phash>.json`, content-keyed
+    each successful call writes `<cache_dir>/<caption_key>.json`, content-keyed
     so the same image rasterized at two paths still hits one entry —
     regardless of backend/model (`_vision_cache.load()` never gates on
     them). A model switch served from cache is surfaced by one aggregate
@@ -271,28 +249,18 @@ def gather_diagrams(
     if not images:
         return {}
 
-    # backend_name=None means "consult `PAGESPEAK_VISION_BACKEND`
-    # env var via `_agent_runtime.resolve_backend`". The CLI passes None
-    # when the user didn't set `--vision-backend` so env wins. Library
-    # callers can pass an explicit string to bypass env resolution. We
-    # resolve here (before constructing or checking `backend`) so the
-    # resolved name is available for cache keying even when a caller
-    # injected a pre-built `backend` instance.
+    # None means `resolve_backend` decides. Resolved before `backend`
+    # so the name is there for the cache record even with an injected backend.
     if backend_name is None:
         from .._agent_runtime import resolve_backend as _resolve
 
         backend_name = _resolve("vision")
-    if backend is None:
+    # Cache-only makes no call, so it needs nothing a backend needs to start.
+    if backend is None and not cache_only:
         backend = build_backend(backend_name, model=model)
 
-    # Pre-flight smoke check. Backends that need it expose
-    # `preflight_check()` — currently only `ClaudeCodeVisionBackend`.
-    # Other backends rely on the first per-image call surfacing auth
-    # issues directly (Anthropic 401, OpenRouter auth error). Duck-typed
-    # so test mocks without a preflight method skip silently.
-    # Only auth-preflight when there's actual work: a fully-cached pass
-    # makes zero API calls and must not fail on a missing/invalid key
-    # (e.g. reusing a prior backend's cache). See `_any_cache_miss`.
+    # Auth preflight (a backend that has one) only when a call will be made: a
+    # fully cached pass must not fail on a missing or invalid key.
     preflight = getattr(backend, "preflight_check", None)
     if callable(preflight) and not cache_only and _any_cache_miss(images, cache_dir=cache_dir):
         preflight()
@@ -309,9 +277,8 @@ def gather_diagrams(
 
     log_every = max(10, total // 20)
 
-    # Submit each worker under a fresh context copy so pw-core's ContextVar
-    # recording window stays visible (workers append to the shared window
-    # list). Fresh copy per submit — one Context can't be entered concurrently.
+    # A fresh context copy per submit keeps pw-core's ContextVar recording window
+    # visible to the workers; one Context can't be entered concurrently.
     with ThreadPoolExecutor(max_workers=workers) as ex:
         futures = {
             ex.submit(
@@ -332,9 +299,8 @@ def gather_diagrams(
             try:
                 diagram, hit, failed, skipped, cached_model = future.result()
             except Exception as e:
-                # Belt-and-suspenders: _process_one_image swallows backend
-                # failures into a placeholder Diagram, so this only fires
-                # on bugs in the per-image worker itself.
+                # Only a bug in the worker lands here: `_process_one_image`
+                # turns backend failures into a placeholder Diagram itself.
                 logger.warning("vision_worker_crashed path=%s error=%s", image_path, e)
                 diagram = Diagram(
                     image_path=image_path,
@@ -387,10 +353,8 @@ def gather_diagrams(
 
         vcache.warn_on_model_mismatch(hit_models, active_model=model)
 
-    # End-of-run failure-rate summary. INFO when failures are 0 (so an
-    # all-cache-hit run still logs one "0 failures" line), ERROR when the
-    # rate is alarming (>= 25%) so a near-total-failure run lights up
-    # immediately rather than buried in individual WARNINGs.
+    # One summary line per run: INFO at 0 failures, ERROR at 25% or more so a
+    # near-total failure stands out from the per-image WARNINGs.
     if backend_failures and total:
         rate = backend_failures / total
         emit = logger.error if rate >= 0.25 else logger.warning

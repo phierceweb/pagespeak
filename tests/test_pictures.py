@@ -6,6 +6,7 @@ from pathlib import Path
 
 from pagespeak.services._pictures import picture_report, render_report
 from pagespeak.services._verify_doc import VerifyDoc
+from tests.fixtures.pictures import drawing, save_caption
 
 
 def _doc(tmp_path: Path, *, checkpoint: bool = True) -> VerifyDoc:
@@ -99,6 +100,20 @@ def test_every_file_vision_may_send_is_listed(tmp_path: Path) -> None:
     text = render_report(report, tmp_path / "s.html")
     assert "doc: 1 picture in the text, 4 more in images/ not in the text" in text
     assert "images/meta.emf" not in text  # "Front panel controls" describes it
+
+
+def test_a_saved_svg_caption_counts_as_cached(tmp_path: Path) -> None:
+    doc = _doc(tmp_path)
+    saved = drawing(doc.images_dir / "saved.svg")
+    drawing(doc.images_dir / "new.svg", radius=5)
+    text = "![Front panel](images/saved.svg)\n\n![Rear panel](images/new.svg)\n"
+    (doc.root / "doc.structured.md").write_text(text, encoding="utf-8")
+    save_caption(doc.root, saved)
+    report = picture_report(doc, in_dir=tmp_path / "in")
+    assert {p.path.name: p.captioned for p in report.referenced} == {
+        "saved.svg": True,
+        "new.svg": False,
+    }
 
 
 def test_encoded_ref_counts_as_in_the_text(tmp_path: Path) -> None:

@@ -46,9 +46,10 @@ agents:
     # Native multimodal required.
     backends:
       claude_code:
-        # `haiku` short alias resolves to whatever the local Claude CLI
-        # session has access to (typically the latest pinned Haiku).
-        model: haiku
+        # `sonnet` short alias — resolved by the local CLI to the latest
+        # Sonnet your session has access to. Swap to `haiku` to spend less
+        # of your plan's usage.
+        model: sonnet
         # claude --print uses session-default max output; no kwarg needed.
       anthropic:
         model: claude-haiku-5-5
@@ -64,18 +65,18 @@ agents:
 
   heading_normalize:
     # `llm` mode — filtered structural-heading list (numbered prefixes
-    # only). Tiny payload, haiku is plenty.
+    # only). Tiny payload.
     #
     # One `<idx>: <level>` line per heading, so the output budget scales
     # with heading count (a large textbook ≈ 1750 headings ≈ 4400 tokens).
     # 8000 leaves headroom; claude_code ignores this kwarg.
     backends:
       claude_code:
-        # `haiku` short alias — resolved by the local CLI to the latest
-        # Haiku your session has access to.
+        # `sonnet` short alias — resolved by the local CLI to the latest
+        # Sonnet your session has access to.
         model: sonnet
       anthropic:
-        model: claude-sonnet-5-5
+        model: claude-sonnet-5-6
         max_tokens: 16000
         temperature: null
         top_p: null
@@ -96,13 +97,13 @@ agents:
         model: opus
         max_input_tokens: 900000
       anthropic:
-        model: claude-opus-5-5
+        model: claude-opus-5-6
         max_tokens: 16000
         max_input_tokens: 150000
         temperature: null
         top_p: null
       openrouter:
-        model: anthropic/claude-opus-5.5
+        model: anthropic/claude-opus-5.6
         max_tokens: 16000
         max_input_tokens: 900000
 
@@ -130,9 +131,11 @@ agents:
       anthropic:
         # Direct Anthropic API. Current models reject `temperature` and
         # `top_p` — null makes pw-core omit them. Thinking is always on
-        # and counts against max_tokens.
-        model: claude-opus-5-5
-        #model: claude-sonnet-5-5
+        # and counts against max_tokens. Opus 5.6 needs 30-day data
+        # retention: under zero data retention, use claude-opus-5-5
+        # here and in heading_normalize_dehead.
+        model: claude-opus-5-6
+        #model: claude-sonnet-5-6
         max_tokens: 16000
         max_input_tokens: 150000
         temperature: null
@@ -140,6 +143,6 @@ agents:
       openrouter:
         # 1M window — keeps body anchors through for textbook-scale docs
         # without the gate firing.
-        model: anthropic/claude-opus-5.5
+        model: anthropic/claude-opus-5.6
         max_tokens: 16000
         max_input_tokens: 900000

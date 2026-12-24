@@ -16,10 +16,12 @@ from pagespeak.services._source_pdf import (
     SourcePdf,
     find_source_pdf,
     locate_source_pdf,
+    readable_sha256,
     recorded_source,
     recorded_source_of,
 )
 
+from .fixtures.pipes import soon, with_pipes
 from .fixtures.source_pdf_layouts import (
     _CHANGELOG_LOOKUP,
     _LOOKUP_RULE,
@@ -151,6 +153,35 @@ def test_a_candidate_that_cannot_be_read_is_reported_not_raised(tmp_path: Path) 
     finally:
         pdf.chmod(0o644)
     assert got.path is None and got.reason.startswith("could not read Harbour Light.pdf")
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "a folder",
+        "a dangling link",
+        pytest.param("a named pipe", marks=with_pipes),
+        pytest.param("a link to a named pipe", marks=with_pipes),
+    ],
+)
+def test_what_is_no_plain_file_has_no_digest_and_is_not_opened(tmp_path: Path, kind: str) -> None:
+    path = tmp_path / "thing"
+    if kind == "a folder":
+        path.mkdir()
+    elif kind == "a dangling link":
+        path.symlink_to("gone")
+    elif kind == "a named pipe":
+        os.mkfifo(path)
+    else:
+        os.mkfifo(tmp_path / "pipe")
+        path.symlink_to("pipe")
+    assert soon(lambda: readable_sha256(path)) is None
+
+
+def test_a_plain_file_has_its_digest_through_a_link_too(tmp_path: Path) -> None:
+    pdf = _fake_pdf(tmp_path / "a.pdf")
+    (tmp_path / "link").symlink_to("a.pdf")
+    assert readable_sha256(pdf) == readable_sha256(tmp_path / "link") == file_sha256(pdf)
 
 
 def test_a_document_converted_from_html_has_no_pdf(tmp_path: Path) -> None:

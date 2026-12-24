@@ -2,6 +2,25 @@
 
 Notable changes to pagespeak, newest first. The project is pre-1.0 — pin to a tagged release; `main` is the development line.
 
+## 0.29.0
+
+### Changed
+- **Heading levels on the paid backends use Claude's 5.6 models.** The router file gives the Anthropic API Sonnet 5.6 for `llm` and Opus 5.6 for `llm_full` and `llm_dehead`; it gives OpenRouter Opus 5.6 for the last two. A document levelled there with the earlier models is asked again the next time its normalize phase runs. Opus 5.6 needs 30-day data retention on the Anthropic API: an organization under zero data retention sets `claude-opus-5-5` in its router file, under `heading_normalize_full` and `heading_normalize_dehead`. See [docs/normalize-headings.md](docs/normalize-headings.md#model-selection-llm-mode-only).
+- **Claude Code captions pictures with Sonnet**; it was Haiku. Captions already saved are used as before. `--vision-model haiku`, or `haiku` in your own router file, keeps Haiku.
+- **`verify` fails a document where a picture shows a failed caption call's words in place of a caption**, `Image at <file> (extraction failed).` or `(description unavailable).`, so `deliver` refuses it. The finding says what is saved for the picture; [docs/verify.md](docs/verify.md#a-picture-whose-caption-call-failed) has what to run. `deliver` checks a document again after a saved caption file changes.
+- **The `pdf` and `pdf-docling` extras take Docling below 2.158.** On the PDFs measured, later releases put more sections under the wrong heading.
+- Requires pw-core 1.3 and pw-foundation 1.2.
+
+### Fixed
+- **An SVG's caption is saved like any other picture's**, so a later run does not ask for it again and `--vision-cache-only` keeps it. A document captioned before this version has no saved SVG captions: its next run with captions on asks for them again, and `--vision-cache-only` before that leaves its SVGs with their source text. Caption SVGs with Claude Code: the Anthropic API and OpenRouter accept PNG, JPEG, GIF and WebP only. `verify`, `pagespeak pictures` and the web console look the caption up too; `verify` fails a document over an SVG with no caption and no describing text, where it noted that it could not read the picture. See [docs/caching.md](docs/caching.md#why-content-keyed-caches-survive-the-cascade).
+- **`convict add` finds a section file typed in its working folder by its delivered copy.** With `--expected conversions/out/<doc>/sections/...` the rank is the place of the file at the same path under `conversions/delivery/<doc>/` when no result is the typed file itself. It was recorded as not returned.
+- **`convict list --doc <name>` says when no record has that name** and prints the names on record. It printed `0 open` alone.
+- **`scalpel --conviction <id>` names the record it closes**, by its query and document, and adds a `note:` line when the record's document is not the name of the folder edited. It printed the id alone.
+- **`scalpel`'s closing line counts every heading rewritten.** With `--subtree` it counted the picked headings only.
+- **`scalpel promote` and `demote` with `--all --subtree` move each heading once.** A heading with the text under another heading with the text was moved more than once, or the command was refused over a later move.
+- **`scalpel dehead` can refuse the heading that ends a table of contents**, when its text reads as a contents entry. The rebuild could take the plain line, and short lines under it, for contents and write its own list over them. `replay` can report a logged `dehead` of that heading as no longer matching. See [docs/scalpel.md](docs/scalpel.md#making-a-heading-a-plain-line).
+- **`--vision-cache-only` starts no vision backend**, so the rebuild `scalpel` prints runs where the `claude` command is not installed and no API key is set. It stopped with `Claude Code CLI not found on PATH` on a document with a picture.
+
 ## 0.28.0
 
 ### Added

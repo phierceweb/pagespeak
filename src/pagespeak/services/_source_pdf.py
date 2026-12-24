@@ -95,9 +95,9 @@ def recorded_source_of(folder: Path) -> tuple[str | None, str | None]:
 
 
 def readable_sha256(path: Path) -> str | None:
-    """The file's SHA-256, or None when it cannot be read."""
+    """A plain file's SHA-256; None for anything else, or when it cannot be read."""
     try:
-        return file_sha256(path)
+        return file_sha256(path) if path.is_file() else None
     except OSError:
         return None
 

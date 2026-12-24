@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 
@@ -27,6 +27,8 @@ from pagespeak.services._diagrams import (
     gather_diagrams,
     inject_diagrams,
 )
+from pagespeak.utils._caption_key import caption_key
+from tests.fixtures.pictures import drawing, save_caption
 
 
 def _mock_anthropic_client(payload: dict) -> MagicMock:
@@ -481,10 +483,14 @@ def test_gather_reuses_cache_across_backend(tmp_path: Path) -> None:
     assert dead.analyze_calls == 0  # reused, not re-analyzed under the new engine
 
 
-def test_gather_runs_preflight_when_a_cache_miss_exists(tmp_path: Path) -> None:
+@pytest.mark.parametrize("readable", [True, False])
+def test_gather_runs_preflight_when_a_cache_miss_exists(tmp_path: Path, readable: bool) -> None:
     """When ≥1 image is a cache miss there IS real work, so the preflight
-    runs (fail-fast) and its failure propagates."""
+    runs (fail-fast) and its failure propagates. A file nothing can read has
+    no key, so it is always a miss."""
     img = _phashable_image(tmp_path / "img.png")
+    if not readable:
+        img.write_bytes(b"not an image")
     dead = _RecordingDeadBackend()
     with pytest.raises(RuntimeError, match="dead key"):
         gather_diagrams([img], backend=dead, backend_name="anthropic", cache_dir=tmp_path / "empty")
@@ -1430,6 +1436,87 @@ def test_gather_cache_only_miss_preserves_authored_alt(tmp_path: Path) -> None:
     result = inject_diagrams(markdown, out)
     assert "![A labeled diagram of the water cycle.](images/img.png)" in result
     assert "no cached description" not in result
+
+
+def test_gather_cache_only_builds_no_backend(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Cache-only makes no call, so it needs nothing a backend needs to start."""
+    from PIL import Image
+
+    from pagespeak.services import _diagrams
+
+    def no_backend(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("Claude Code CLI not found on PATH")
+
+    monkeypatch.setattr(_diagrams, "build_backend", no_backend)
+    hit = _phashable_image(tmp_path / "hit.png")
+    half = Image.new("RGB", (16, 16), color="white")
+    half.paste("black", (0, 0, 8, 16))
+    half.save(tmp_path / "miss.png")
+    cache_dir = tmp_path / ".vision-cache"
+    _seed_cache(cache_dir, hit)
+
+    out = _diagrams.gather_diagrams(
+        [hit, tmp_path / "miss.png"],
+        backend_name="claude_code",
+        cache_dir=cache_dir,
+        cache_only=True,
+    )
+
+    assert list(out) == [hit.name] and out[hit.name].caption == "cached caption"
+    with pytest.raises(RuntimeError, match="CLI not found"):
+        _diagrams.gather_diagrams([hit], backend_name="claude_code", cache_dir=cache_dir)
+
+
+def test_gather_reuses_a_saved_svg_caption(tmp_path: Path) -> None:
+    svg = drawing(tmp_path / "drawing.svg")
+    save_caption(tmp_path, svg, "A dial.")
+    dead = _RecordingDeadBackend()
+    out = gather_diagrams(
+        [svg], backend=dead, backend_name="claude_code", cache_dir=tmp_path / ".vision-cache"
+    )
+    assert out[svg.name].caption == "A dial."
+    assert (dead.preflight_calls, dead.analyze_calls) == (0, 0)
+
+
+def test_gather_cache_only_keeps_a_saved_svg_caption(tmp_path: Path) -> None:
+    svg = drawing(tmp_path / "drawing.svg")
+    save_caption(tmp_path, svg, "A dial.")
+    out = gather_diagrams(
+        [svg],
+        backend=_RecordingBackend(),
+        backend_name="claude_code",
+        cache_dir=tmp_path / ".vision-cache",
+        cache_only=True,
+    )
+    assert out[svg.name].caption == "A dial."
+
+
+def test_a_model_call_is_tagged_with_the_pictures_key(tmp_path: Path) -> None:
+    svg = drawing(tmp_path / "a.svg")
+    backend = Mock()
+    backend.analyze.return_value = Diagram(image_path=svg, caption="A dial.", mermaid=None)
+    gather_diagrams([svg], backend=backend, backend_name="claude_code")
+    assert backend.analyze.call_args.kwargs["phash"] == caption_key(svg)
+
+
+def test_a_file_nothing_can_read_is_asked_for_on_every_run(tmp_path: Path) -> None:
+    unreadable = [tmp_path / "a.png", tmp_path / "b.png"]
+    for path in unreadable:
+        path.write_bytes(b"not an image")
+    backend, cache = Mock(), tmp_path / "cache"
+    backend.analyze.side_effect = lambda path, **_: Diagram(path, f"{path.name}, a dial.", None)
+    for run in (1, 2):
+        out = gather_diagrams(
+            unreadable, backend=backend, backend_name="claude_code", cache_dir=cache
+        )
+        assert backend.analyze.call_count == 2 * run
+        assert {name: found.caption for name, found in out.items()} == {
+            "a.png": "a.png, a dial.",
+            "b.png": "b.png, a dial.",
+        }
+    assert list(cache.glob("*")) == []
 
 
 def test_gather_then_inject_matches_enrich_output(tmp_path: Path) -> None:

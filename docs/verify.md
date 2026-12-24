@@ -48,7 +48,7 @@ Locations are `file:line` in the output, or `PDF p<page>` (1-based) with a box i
 |---|---|---|
 | `image_links` | — | a picture file referenced from the master or a section file that does not exist, or that deliver would leave behind: outside the document's `images/` and `sections/`, or a dot-file |
 | `orphan_images` | — | a picture the source map says the build cut, that nothing shows (other unused files are notes: the decoration pass leaves files behind) |
-| `captions` | vision run | a picture with no vision caption whose own alt text does not describe it ("Figure 6.9 image" is a label and "IMG 2034" a camera's file name; "A photo of a lighthouse at dusk." is a description) |
+| `captions` | vision run | a picture with no vision caption whose own alt text does not describe it ("Figure 6.9 image" is a label and "IMG 2034" a camera's file name; "A photo of a lighthouse at dusk." is a description); or a picture that shows the words a failed caption call leaves ([below](#a-picture-whose-caption-call-failed)) |
 | `shared_captions` | vision run | identical pictures shown under one cached caption that names the figure or table number of only some of their titles |
 | `doubting_captions` | vision run | notes only: a caption that names the description it was given and seems to contradict it (read from its wording, so it never blocks) |
 | `split_conservation` | `sections/` | a master line in no section file, a line only the sections hold, or a line the master has once and the sections twice; a heading with a body that no section carries |
@@ -73,6 +73,18 @@ Rules the checks hold to:
 - Treat as page furniture, not dropped or cut art, a small drawing (up to an inch across) found on three or more pages, counting copies in the running head and foot and in art left out on purpose, even printed a little larger or smaller, or partly inside a crop (icons, badges) — it is reported once as a note.
 - Hold the source map's body band to each page's own box in `picture_coverage`. On a page the band overlaps, the running head and foot are what the page shows above and below the band. On a page the band does not overlap (its box lies wholly above or below the band, a shared edge included), `picture_coverage` treats nothing as running head or foot, while `line_coverage`, `line_joins` and `printed_titles` skip every line of that page.
 - Count as a label a line of up to eight words not set in the document's body face: the font and size (within a quarter point) most of its longer lines are set in, so a document that is mostly figure does not make its labels the body. A crop cuts a label in two when at least 2pt of the label's width and 30% of its height lie inside the crop, and at least 2pt of its width or 30% of its height lie outside it (past a side edge, the top or bottom edge, or both at a corner). A label finding's key names the labels it cuts.
+
+## A picture whose caption call failed
+
+A failed caption call leaves `Image at <file> (extraction failed).` where the caption goes (an older version left `(description unavailable).`). `captions` fails a picture whose first use in the master shows those words. The rest of the finding usually says one of these:
+
+| The finding says | What is saved | What to run |
+|---|---|---|
+| nothing about a saved caption | nothing | `pagespeak convert <doc> --from vision` |
+| `…is a failed one too: delete that file, then run vision again` | the failed call's words, saved as the caption by an older version | delete the file the finding names, then `pagespeak convert <doc> --from vision` |
+| `…holds a caption the text does not show: rebuild the text from the saved captions` | a caption the text was not rebuilt with | `pagespeak convert <doc> --from vision --vision-cache-only` |
+
+`pagespeak convert <doc> --from vision` asks the vision backend for each picture in the text that has no saved caption, not only the one in the finding. With `--vision-cache-only` it makes no call, and a picture with no saved caption keeps its source text. `--rerun-from vision` deletes every saved caption first, so it is the wrong command here.
 
 ## Accepting a finding
 

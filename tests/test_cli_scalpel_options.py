@@ -8,6 +8,7 @@ import pytest
 
 import pagespeak
 from pagespeak.cli import app
+from pagespeak.services import _convictions as cv
 from pagespeak.services._scalpel_log import LOG_FILENAME
 
 from .fixtures.cli_runner import StrictRunner
@@ -96,6 +97,28 @@ def test_subtree_moves_the_headings_under_it_too(out: Path, op: str, under: str)
     assert result.exit_code == 0, result.output
     assert _changed(out) == {7: _MOVED[op], 11: under}
     assert _entries(out)[0]["subtree"] is True
+    assert "changed 2 heading(s)" in result.output
+
+
+def test_all_with_subtree_lists_and_counts_each_heading_once(out: Path) -> None:
+    """Line 7 is under line 3 and has its text: it moves with line 3 and is not picked again."""
+    nested = "# Doc\n\n## Note\n\none\n\n### Note\n\ntwo\n\n## Note\n\n### Detail\n"
+    (out / "doc.structured.md").write_text(nested, encoding="utf-8")
+
+    result = _scalpel("demote", out, "Note", "--all", "--subtree")
+
+    assert result.exit_code == 0, result.output
+    assert [line for line in result.output.splitlines() if line.startswith("line ")] == [
+        "line 3: ## Note → ### Note",
+        "line 7: ### Note → #### Note",
+        "line 11: ## Note → ### Note",
+        "line 13: ### Detail → #### Detail",
+    ]
+    assert "changed 4 heading(s)" in result.output
+    assert [entry["line"] for entry in _entries(out)] == [3, 11]
+    assert (out / "doc.structured.md").read_text(encoding="utf-8") == (
+        "# Doc\n\n### Note\n\none\n\n#### Note\n\ntwo\n\n### Note\n\n#### Detail\n"
+    )
 
 
 _PRINTS_THE_REBUILD = [("demote", "Setup"), ("replay",)]
@@ -136,6 +159,63 @@ def test_the_rebuild_command_keeps_the_name_of_a_linked_folder(
     assert result.exit_code == 0, result.output
     hint = result.output.splitlines()[-1]
     assert hint == f"rebuild with: pagespeak convert {shlex.quote(str(link))} {_REBUILD}"
+
+
+def test_the_printed_rebuild_runs_where_the_claude_command_is_not_installed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The suite hides `claude` from PATH and fails a test that looks for it."""
+    from PIL import Image
+
+    monkeypatch.setenv("PAGESPEAK_VISION_BACKEND", "claude_code")
+    (tmp_path / "images").mkdir()
+    Image.new("RGB", (16, 16), color="white").save(tmp_path / "images" / "fig.png")
+    src = tmp_path / "doc.html"
+    src.write_text(
+        '<h1>One</h1><p>alpha</p><img src="images/fig.png" alt="a figure"><h2>Two</h2><p>beta</p>',
+        encoding="utf-8",
+    )
+    folder = tmp_path / "converted"
+    first = runner.invoke(app, ["convert", str(src), "-o", str(folder), "--no-diagrams"])
+    assert first.exit_code == 0, first.output
+    assert "![a figure](images/fig.png)" in (folder / "doc.structured.md").read_text()
+
+    edit = _scalpel("demote", folder, "Two")
+    assert edit.exit_code == 0, edit.output
+    printed = edit.output.splitlines()[-1].removeprefix("rebuild with: pagespeak ")
+    rebuilt = runner.invoke(app, shlex.split(printed))
+
+    assert rebuilt.exit_code == 0, rebuilt.output
+    master = (folder / "doc.md").read_text()
+    assert "### Two" in master and "![a figure](images/fig.png)" in master
+
+
+@pytest.mark.parametrize(
+    ("doc", "typed", "noted"), [("out", "out", False), ("out", ".", False), ("other", "out", True)]
+)
+def test_closing_a_record_names_it_and_says_when_it_is_for_another_document(
+    out: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, doc: str, typed: str, noted: bool
+) -> None:
+    conversions = tmp_path / "conversions"
+    section = conversions / "delivery" / doc / "sections" / "note.md"
+    section.parent.mkdir(parents=True)
+    section.write_text("# Note\n")
+    monkeypatch.setenv("PAGESPEAK_CONVERSIONS_DIR", str(conversions))
+    record = cv.new_record(
+        query="where is the note?", expected=section, k=10, collection=None, hits=None,
+        cause=None, note=None, version="9.9.9", taken_ids=set(),
+    )  # fmt: skip
+    cv.append(cv.log_path(), record)
+
+    monkeypatch.chdir(out if typed == "." else tmp_path)
+
+    result = _scalpel("demote", typed, "Setup", "--conviction", record["id"])
+
+    assert result.exit_code == 0, result.output
+    lines = result.output.splitlines()
+    assert f"resolved conviction {record['id']}: 'where is the note?' ({doc})" in lines
+    note = "note: that record names the document 'other'; this folder is 'out'"
+    assert [line for line in lines if line.startswith("note:")] == [note] * noted
 
 
 @pytest.mark.parametrize("command", [("demote", "Setup"), ("replay",)])

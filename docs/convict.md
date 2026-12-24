@@ -32,6 +32,7 @@ pagespeak convict add "how do I set the compressor knee?" \
 `add` runs `qmd query "<query>" --format json -n <k> --full-path` (with `-c <collection>` when `--collection` is given), prints the results in rank order with the expected file marked, and appends one record. It records whatever the rank is, the first place included, so a re-check after a repair is one more `add` with the same query.
 
 - `--expected` must name a file that exists. Type it through the delivery folder or the collection's own copy: the record keeps the path as typed and the real path it resolves to, and the rank is found by comparing real files.
+- A file typed in its working folder (`conversions/out/<doc>/sections/...`) is not the file a search returns. When no result is that file, its delivered copy stands for it: the file at the same path under `conversions/delivery/<doc>/`, when there is one. With no delivered copy the record has no rank.
 - `-k` sets how many results to ask for (default 10). A file that does not come back within `k` is recorded with no rank.
 - `--cause` is a short tag in your own words and `--note` is free text. Neither is checked against a list.
 - `--no-search` records the query and the expected file without running qmd, for a miss seen somewhere else.
@@ -46,9 +47,9 @@ pagespeak convict list --doc <doc>     # one document's
 pagespeak convict list --all           # resolved ones too
 ```
 
-`--doc` takes the document's folder name: the folder that holds the expected file's `sections/`, named as it was typed (a delivery link keeps its own name). The last line counts the open records, and with `--all` the resolved ones.
+`--doc` takes the document's folder name: the folder that holds the expected file's `sections/`, named as it was typed (a delivery link keeps its own name). The last line counts the open records, and with `--all` the resolved ones. When no record, open or resolved, has the name given, `list` says so and prints the names that are on record.
 
-A record is closed by `pagespeak scalpel ... --conviction <id>`, which resolves it when the edit is written. `convict` has no command that closes one.
+A record is closed by `pagespeak scalpel ... --conviction <id>`, which resolves it when the edit is written. `convict` has no command that closes one. The line that reports the close gives the record's query and document. A `note:` line follows when the record's document is not the name of the folder edited; the record is closed all the same.
 
 ## The log
 
