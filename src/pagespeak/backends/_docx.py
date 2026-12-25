@@ -11,6 +11,7 @@ from pw_foundation.log import get_logger
 from ..models._models import IngestResult
 from ..services._image_refs import ImageRef, replace_image_refs
 from ..utils._hash_escape import escape_marked_hashes, mark_leading_hashes
+from ..utils._html_notation import write_out_notation
 from ..utils._mathml import prepare_mathml_for_markdown, restore_math
 from ._archive import ArchiveBudget, copy_member
 from ._html_decode import read_html
@@ -88,15 +89,17 @@ def _run_markitdown(converter: Any, path: Path) -> str:
     inputs — markitdown otherwise double-renders the parallel
     presentation+content MathML and flattens superscripts. The math is swapped
     for escape-proof placeholder tokens before conversion and restored after,
-    so markitdown never sees (and can't mangle) it."""
+    so markitdown never sees (and can't mangle) it. Powers, merged cells and list
+    letters are written into the page's text first (``utils/_html_notation.py``)."""
     math_map: dict[str, str] = {}
     html: str | None = None
     marked = False
     if path.suffix.lower() in (".html", ".htm"):
         html = read_html(converter, path)
         tokenized, math_map = prepare_mathml_for_markdown(html)
-        prepared = mark_leading_hashes(tokenized)
-        marked = prepared is not tokenized
+        written_out = write_out_notation(tokenized)
+        prepared = mark_leading_hashes(written_out)
+        marked = prepared is not written_out
         result = _convert_html_string(converter, prepared)
     else:
         result = converter.convert(str(path))
@@ -119,9 +122,8 @@ def convert_with_markitdown(
     """Convert a non-PDF document via MarkItDown; extract embedded images
     directly from the office-format zip container if present.
 
-    HTML inputs first have their parallel presentation+content MathML resolved
-    to ``$LaTeX$`` (see :func:`_run_markitdown`), which markitdown would
-    otherwise double-render and flatten. Frontmatter stripping
+    HTML inputs are prepared first (see :func:`_run_markitdown`): markitdown would
+    otherwise double-render their formulas and flatten their layout. Frontmatter stripping
     (`strip_frontmatter`) moved to `services._frontmatter` and runs in Phase 3
     of `to_markdown()`.
     """

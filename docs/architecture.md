@@ -138,6 +138,11 @@ Versioned LLM-facing prompts: each YAML (`diagram.yaml`, `heading_normalize.yaml
 | `utils/_caption_key.py` | `caption_key()` — the name a picture's caption is saved under in `.vision-cache/`: its perceptual hash, or for an SVG `svg-` and a hash of the file. Shared by the vision pass, `verify`, `pagespeak pictures` and the web console. | — |
 | `utils/_mathml.py` | Presentation-MathML → LaTeX pre-pass for the HTML ingest path (prevents body-text equation flattening). | — |
 | `utils/_hash_escape.py` | HTML ingest: text that starts with `#` (`<p># comment</p>`) is marked before markitdown and backslash-escaped where it lands at a line start, so it never becomes a heading; code keeps its `#`. | `bs4` |
+| `utils/_html_notation.py` | `write_out_notation()` — HTML ingest: writes into the text what only the page's layout says (the next three modules), between the formula placeholders and the `#` marks. A page with nothing to rewrite passes through unchanged. | `bs4` |
+| `utils/_html_scripts.py` | `mark_scripts()` — marks powers and numbers in another base: `10^5`, `*x*^2`, `4_6`. | `bs4` |
+| `utils/_html_rowspans.py` | `repeat_merged_cells()` — a table cell that covers several rows is written in each of them; one at the right edge, such as a note beside the whole table, can stay in the first. | `bs4` |
+| `utils/_html_list_letters.py` | `letter_lists()` — a list the page letters becomes bullets that open with the letter: `* b) mitosis`. | `bs4` |
+| `utils/_html_inline.py` | `INLINE_TAGS`, `block_of()` — which tags run inside a line of text, and the block a piece of text stands in. | `bs4` |
 | `utils/_prompts.py` | Re-export shim for `prompts/_diagram.py`'s `DIAGRAM_PROMPT` (stable import path). | — |
 | `utils/_html.py` | `html_fragment_to_markdown()` — sanitize + convert an inline HTML fragment to markdown (drop hidden/editor cruft, equation-image→LaTeX, media-token resolve, heading→bold, sub/sup flatten). Used by the QTI backend; available to any caller with inline HTML. | — |
 | `utils/_alt.py` | `flatten_alt` — image alt text as one line. A blank line inside alt voids the whole `![alt](target)` ref for `parse_image_refs`; applied at every site that constructs a ref. | — |

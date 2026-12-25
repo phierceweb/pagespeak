@@ -2,6 +2,15 @@
 
 Notable changes to pagespeak, newest first. The project is pre-1.0 — pin to a tagged release; `main` is the development line.
 
+## 0.31.0
+
+### Fixed
+- **A web page's powers keep their mark**: 10⁵ reads `10^5`, no longer `105`. A number written in another base reads `4_6`. Most text such as `cm3`, `Ca2+`, `H2O` and `1st` stays as it was.
+- **A web page's table cell that covers several rows is written in each of them.** The rows under it came out one column to the left. A cell at the right edge, such as a note beside the whole table, can be written once, in the first of its rows.
+- **A web page's lettered list (`<ol type="a">`) keeps its letters**: `* b) mitosis`. It came out numbered.
+
+To get these in a converted folder, read its page again: `pagespeak convert <page> -o <folder> --rerun-from ingest --vision-cache-only`, with the page the folder was made from. It fetches the pictures again and takes the captions it can from the folder's `.vision-cache/`; any other picture keeps the page's own text. See [docs/format-support.md](docs/format-support.md#html).
+
 ## 0.30.0
 
 ### Changed
