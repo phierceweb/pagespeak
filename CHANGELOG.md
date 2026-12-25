@@ -2,6 +2,17 @@
 
 Notable changes to pagespeak, newest first. The project is pre-1.0 — pin to a tagged release; `main` is the development line.
 
+## 0.30.0
+
+### Changed
+- **A small picture in a sentence reads the name the document gives it there, then its caption.** A picture has one saved caption, so a folder icon captioned "the Move button: a small folder icon." read that way where the document calls it the Archive button; that use now reads "the Archive button: a small folder icon." It applies to a picture at most 200 pixels wide and tall whose source text is a name. A picture with a saved caption is not captioned again: on a converted folder, `pagespeak convert <folder> --from vision --vision-cache-only` writes the new texts from the saved captions. A picture with none, such as an SVG captioned before 0.29.0, is captioned by a plain run and keeps its source text with `--vision-cache-only`. `PAGESPEAK_ICON_MAX_PX` sets the size, and `0` writes the saved caption everywhere as before. `result.diagrams[].caption` holds the saved caption, so it can differ from the text. See [docs/diagrams.md](docs/diagrams.md#the-sources-own-name-for-a-small-picture).
+- Requires pw-core 1.4 and pw-foundation 1.3. Calls to Claude Opus 5.6 are priced at its current rate and Sonnet 5.6's cached input at half of what it was. `OPENROUTER_DATA_COLLECTION=deny` keeps OpenRouter calls away from providers that may keep the data.
+
+### Fixed
+- **Cleanup keeps the text of a repeated picture that stands in a sentence**, in italics: "Tap _the Add button_, then tap Done". On a site that saves a new file for every use of a button, five or more copies count as page furniture, and the button's name was deleted with its picture. A callout number in a parts table stays too. A folder converted before this version reuses its saved cleaned text, so run `pagespeak convert <folder> --from cleanup --vision-cache-only` to get the texts; that cleans the whole folder by today's rules, which can turn look-alike pictures an older version kept into captions. See [docs/pipeline-decorations.md](docs/pipeline-decorations.md#re-running-just-this-stage).
+- **A crash no longer prints local variables**, which can hold an API key. With typer older than 0.23 the crash screen listed them.
+- `convert` prints a setting the framework refuses, such as a mistyped `OPENROUTER_DATA_COLLECTION`, as one `Error:` line.
+
 ## 0.29.0
 
 ### Changed

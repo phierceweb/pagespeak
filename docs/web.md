@@ -76,7 +76,7 @@ Shows any phase checkpoint (`raw`, `cleaned`, `normalized`, `repaired`, `structu
 
 ### Image gallery (Images tab)
 
-Thumbnails from `images/`. **Click any thumbnail — or any image inline in the rendered document — ** to open a panel showing the full image alongside its **caption (alt text)**, **diagram type**, and **Mermaid source** (in a copyable code block), looked up in `.vision-cache/` by the image's content (see [caching.md](caching.md)). Images that haven't been through the vision pass (or are photos/screenshots) show the caption with a "no mermaid" note. Useful for inspecting which images were classified as diagrams vs. photos vs. screenshots, and for grabbing the Mermaid for a specific figure.
+Thumbnails from `images/`. **Click any thumbnail — or any image inline in the rendered document — ** to open a panel showing the full image alongside its **caption (alt text)**, **diagram type**, and **Mermaid source** (in a copyable code block), looked up in `.vision-cache/` by the image's content (see [caching.md](caching.md)). The caption shown is the saved one; a sentence that calls a small picture something else reads its own name there ([diagrams.md](diagrams.md#the-sources-own-name-for-a-small-picture)). Images that haven't been through the vision pass (or are photos/screenshots) show the caption with a "no mermaid" note. Useful for inspecting which images were classified as diagrams vs. photos vs. screenshots, and for grabbing the Mermaid for a specific figure.
 
 ### Run record (its own tab)
 

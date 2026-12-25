@@ -180,6 +180,13 @@ def _no_network(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
+def _default_picture_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`bin/test` loads the user's `.env`; the picture tests expect the defaults."""
+    for name in ("ICON_MAX_PX", "DECORATION_KEEP_MIN_PX", "DECORATION_KEEP_MAX_USES"):
+        monkeypatch.delenv(f"PAGESPEAK_{name}", raising=False)
+
+
+@pytest.fixture(autouse=True)
 def _web_test_host_allowed(monkeypatch: pytest.MonkeyPatch) -> None:
     """The console refuses unlisted Host headers; TestClient sends `testserver`."""
     monkeypatch.setenv("PAGESPEAK_WEB_ALLOWED_HOSTS", "testserver")

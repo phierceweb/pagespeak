@@ -24,7 +24,9 @@ class Diagram:
             `<output_dir>/images/`).
         caption: 1-5 sentence description of what the image shows. Lands
             in the image's alt-text in the final markdown — readable by
-            screen readers, retrievable without parsing prose. Tier varies
+            screen readers, retrievable without parsing prose. A small
+            picture in a sentence reads it under the source's own name, so
+            the alt-text can differ from this. Tier varies
             by image type: data charts get 2-5 sentences (axes, units,
             labels, conclusion), diagrams 1-3 sentences, photos/screenshots/
             logos 1 sentence. See `docs/diagrams.md` for the full prompt.

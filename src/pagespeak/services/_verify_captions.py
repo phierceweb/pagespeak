@@ -1,8 +1,9 @@
 """Verify checks on a document's picture captions.
 
 Captions are looked up the way the vision pass stores them: by the picture's
-caption key in `.vision-cache/`. After vision, a picture's alt text IS its
-caption, so doubts are read from the master's alts.
+caption key in `.vision-cache/`. After vision, a picture's alt text is its
+caption, under the source's own name for a small picture in a sentence
+(`_picture_name.py`), so doubts are read from the master's alts.
 """
 
 from __future__ import annotations
@@ -10,12 +11,11 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from ._image_refs import parse_image_refs
+from ._image_refs import alt_text_by_basename, parse_image_refs
 from ._verify_doc import VerifyDoc
 from ._verify_finding import CheckResult, VerifyFinding, finding_key
 from ._verify_output import is_remote, local_target
 from ._vision_cache import load
-from ._vision_inject import alt_text_by_basename
 from ._vision_parse import failure_in_caption
 
 _PRE_VISION_SUFFIXES = (

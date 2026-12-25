@@ -68,7 +68,7 @@ DECORATION_THRESHOLD = typer.Option(
     None,
     "--decoration-threshold",
     min=0,
-    help="Look-alike pictures that occur at least this many times are page furniture: a near-identical copy is removed, another keeps only its description, unless it is large and used at most twice under its own description. Default 5; 0 turns it off. See docs/pipeline-decorations.md.",
+    help="Look-alike pictures that occur at least this many times are page furniture: a near-identical copy is removed and leaves its text where it stands in a sentence, another keeps only its description, unless it is large and used at most twice under its own description. Default 5; 0 turns it off. See docs/pipeline-decorations.md.",
 )
 DECORATION_HAMMING_DISTANCE = typer.Option(
     None,

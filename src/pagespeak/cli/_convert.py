@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import typer
+from pw_foundation.exceptions import ConfigurationError
 
 from .. import to_markdown
 from ..backends._docx_dispatch import DocxBackendName
@@ -286,7 +287,7 @@ def register(
             typer.echo(f"Error: {exc}", err=True)
             typer.echo("   or pass --allow-partial-ingest to build the document anyway.", err=True)
             raise typer.Exit(2) from exc
-        except ValueError as exc:
+        except (ValueError, ConfigurationError) as exc:
             typer.echo(f"Error: {exc}", err=True)
             raise typer.Exit(1) from exc
 

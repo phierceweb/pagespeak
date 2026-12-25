@@ -108,10 +108,10 @@ flowchart TD
 ```
 ````
 
-- **Captions live in alt text** — extractable without parsing prose, read by screen readers.
+- **Captions live in alt text** — extractable without parsing prose, read by screen readers. A button or icon in a sentence keeps the name the document gives it there, then what it looks like: `Tap ![the Archive button: a small folder icon.](images/folder.png)`.
 - **Mermaid blocks tag their source image** with `pagespeak-image="<path>"` on the fenced-block info string. Renderers ignore the tag; parsers can pair Mermaid with the image it was generated from.
 - **Non-structural images** — photos, screenshots, and morphological figures (labeled illustrations, micrographs, chemical structures, charts) — get a caption instead of Mermaid; label-bearing illustrations get a caption that transcribes their visible labels.
-- **Repeated decorations** (page headers, footer logos) are detected via perceptual-hash clustering and stripped from the consolidated markdown.
+- **Repeated decorations** (page headers, footer logos) are detected via perceptual-hash clustering and stripped from the consolidated markdown. A repeated icon inside a sentence leaves its name there, in italics.
 
 > **See it on a real document:** [docs/worked-examples.md](https://github.com/phierceweb/pagespeak/blob/main/docs/worked-examples.md) runs one chapter of a CC-BY textbook through raw Marker, raw Docling, and pagespeak — the heading-repair before/after, a diagram→Mermaid, and a retrieval query the figure answers but the prose can't.
 

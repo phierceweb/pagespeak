@@ -57,7 +57,7 @@ The figure's existing alt text is read from the markdown *before* this pass (`al
 
 Then `_inject_diagrams()` does a markdown rewrite: for each `![...](path)` reference whose basename matches a `Diagram`, the function:
 
-- Replaces the image's alt text with the caption (structurally extractable by downstream parsers and read by screen readers).
+- Replaces the image's alt text with the caption (structurally extractable by downstream parsers and read by screen readers). A small picture in a sentence keeps the source's name for it in front (see [The source's own name for a small picture](#the-sources-own-name-for-a-small-picture)).
 - Appends a fenced Mermaid block tagged `pagespeak-image="<path>"` on the info string when `mermaid` is non-null. Renderers ignore the tag; parsers can pair the Mermaid with its source image. In split section files the tag's path is rewritten relative to the section file, the same as the image link above it.
 
 The single-shot and phased pipelines both dedupe via perceptual hash: identical or near-identical images across pages (chapter-opener decorations, repeated icons, the same figure rasterized at different resolutions) collapse to one vision call. Typically saves 30–60% of calls on textbooks (observed across real conversions; varies by document).
@@ -116,9 +116,28 @@ Many source documents already ship a description for each figure — the `<img>`
 - **A full data transcription** (a rasterized table whose source alt already spells out every row) → keep the transcription; do **not** collapse it into a structural summary of the table's columns, which throws away the per-row data — for an image-only table that data is then unsearchable (added in v3).
 - **Absent** → write one from scratch.
 
-The image stays the ground truth — on any conflict the model follows the image, and a wrong identity in the source text is never carried forward (the don't-invent rules still win). This replaced v1's behavior of overwriting *every* alt from the image alone, which downgraded already-good source captions (truncating a complete multi-system figure, or restating a correct one less precisely) while only helping the thin/placeholder ones. The alt map is built by `services/_diagrams.alt_text_by_basename()` and passed to `gather_diagrams(alt_by_basename=…)` by the vision phase.
+The image stays the ground truth — on any conflict the model follows the image, and the caption it saves never carries a wrong identity forward from the source text (the don't-invent rules still win). A small picture in a sentence is the one exception, in the text and not in the saved caption: it reads the source's name ([below](#the-sources-own-name-for-a-small-picture)). This replaced v1's behavior of overwriting *every* alt from the image alone, which downgraded already-good source captions (truncating a complete multi-system figure, or restating a correct one less precisely) while only helping the thin/placeholder ones. The alt map is built by `services/_image_refs.alt_text_by_basename()` and passed to `gather_diagrams(alt_by_basename=…)` by the vision phase.
 
 **Refreshing an existing conversion.** The vision cache is keyed by the image only — *not* by prompt version, model, or engine (so cached captions are reused across engines — see [caching](caching.md)). Neither a prompt bump nor a model/backend switch auto-invalidates it: to re-caption an already-visioned doc with a new prompt or a stronger model, bust the vision cache explicitly with `--rerun-from vision` (or `pagespeak invalidate <dir> vision`).
+
+## The source's own name for a small picture
+
+A picture has one saved caption, and a document can use one picture under several names: the same folder icon is "the Move button" in one step and "the Archive button" in the next. So where a small picture stands in a sentence or a table row with words in it, and its source text there is a name, the text of that use starts with that name:
+
+| Source text | Saved caption | The use reads |
+|---|---|---|
+| the Archive button | the Move button: a small folder icon. | the Archive button: a small folder icon. |
+| the Edit button | Gray pencil icon, tip at the lower left. | the Edit button: Gray pencil icon, tip at the lower left. |
+| the Open button | Gray arrow. It does not match the existing description. | the Open button: Gray arrow. |
+| the Add button | The Add button: a gray plus sign. | The Add button: a gray plus sign. |
+
+- **Another name makes room.** The rule looks for a name the caption opens with, such as "the Move button: …", for one it closes with, such as "…, shown as the Mute button.", and for talk about the description the model was given. It goes by the wording, so another name can stay elsewhere in the caption. When nothing else is left, the use reads the name alone.
+- **Small** means both sides at most `PAGESPEAK_ICON_MAX_PX` pixels (default 200; `0` turns this off). A picture whose size cannot be read reads the saved caption, and so does an SVG, which has none.
+- **A name** is a source text of at most 12 words that is no filler label ("User-added image"), file name, number, one word all in small letters or capitals, Word's generated description, "An image of …", or text that already holds a caption.
+- **Everything else reads the saved caption**: a picture alone on its line, a larger one, and one with no source text.
+- `.vision-cache/`, `result.diagrams[].caption` and the console's picture panel hold the saved caption, so they can differ from the text. Pair a diagram with its place in the text by the picture's path, not by its caption.
+
+A picture with a saved caption is not captioned again for this: on a converted folder, `--from vision --vision-cache-only` writes it from the saved captions. A picture with none, such as an SVG captioned before 0.29.0, is captioned by a plain run and keeps its source text with `--vision-cache-only`. `--preserve-alt` leaves every source text as it is.
 
 ## Faithful mode (`--preserve-alt`)
 

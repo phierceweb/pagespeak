@@ -1,8 +1,5 @@
 """Decoration phash dedup: detect repeated page-headers / footers / watermarks.
 
-The cleanup path calls `detect_and_strip_decorations` from
-`_dispatch.py`; this module is the single source of truth for the logic.
-
 A "decoration" is a phash cluster holding at least `threshold` images. What
 happens to a clustered ref depends on how sure the match is — see
 `_strip_decoration_refs`.
@@ -19,7 +16,13 @@ from pw_foundation.log import get_logger
 from pw_foundation.utils.env import resolve_int
 
 from ..utils._phash import cluster_phashes, compute_phash
-from ._image_refs import ImageRef, parse_image_refs, ref_file_names, replace_image_refs
+from ._image_refs import (
+    ImageRef,
+    parse_image_refs,
+    ref_file_names,
+    replace_image_refs,
+    stands_in_a_sentence,
+)
 from ._verify_captions import describes_picture
 
 logger = get_logger(__name__)
@@ -140,6 +143,16 @@ def _distinct_pictures(
     }
 
 
+def _text_left(markdown: str, ref: ImageRef) -> str:
+    """What a near-exact repeat leaves in the text: its description or callout number,
+    in italics, where a sentence holds it; nothing anywhere else."""
+    alt = ref.alt.strip()
+    if not (describes_picture(alt) or alt.isdigit()) or not stands_in_a_sentence(markdown, ref):
+        return ""
+    # Two pictures side by side: their texts must not run together.
+    return f"_{alt}_" + (" " if markdown.startswith("![", ref.span[1]) else "")
+
+
 def _strip_decoration_refs(
     markdown: str,
     decoration_basenames: set[str],
@@ -148,11 +161,11 @@ def _strip_decoration_refs(
 ) -> str:
     """Rewrite decoration refs, dropping only what is provably furniture.
 
-    A near-exact duplicate is the same image again, so it goes whatever its alt
-    says; a large picture used once or twice under its own description (`distinct_basenames`) is kept;
-    anything else merely similar keeps its description as an italic caption, or
-    is left alone. Collapses the blank-line runs a removal leaves behind.
-    See `docs/pipeline-decorations.md`.
+    A near-exact duplicate is the same image again, so the picture goes; inside a
+    sentence its text stays (`_text_left`). A large picture used once or twice under its
+    own description (`distinct_basenames`) is kept; anything else merely similar keeps its
+    description as an italic caption, or is left alone. Collapses the blank-line runs a
+    removal leaves behind. See `docs/pipeline-decorations.md`.
     """
     if not decoration_basenames:
         return markdown
@@ -162,7 +175,7 @@ def _strip_decoration_refs(
         if basename is None:
             return None
         if basename in exact_duplicate_basenames:
-            return ""
+            return _text_left(markdown, ref)
         if basename in distinct_basenames:
             return None
         alt = ref.alt.strip()

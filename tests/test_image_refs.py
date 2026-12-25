@@ -1,10 +1,16 @@
-"""Tests for services/_image_refs.degrade_missing_image_refs."""
+"""Tests for services/_image_refs: the dangling-ref pass, ref names, and the sentence test."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from pagespeak.services._image_refs import degrade_missing_image_refs
+import pytest
+
+from pagespeak.services._image_refs import (
+    degrade_missing_image_refs,
+    parse_image_refs,
+    stands_in_a_sentence,
+)
 
 
 def _mk_image(base: Path, rel: str) -> None:
@@ -126,3 +132,30 @@ def test_degrade_keeps_a_ref_whose_query_or_fragment_names_an_existing_file(tmp_
     assert n == 1
     assert "![a](images/my%20shot.png?v=1)" in out and "![b](images/f.png#page=2)" in out
     assert "_c_" in out
+
+
+@pytest.mark.parametrize(
+    ("markdown", "expected"),
+    [
+        ("Tap ![the Add button](images/a.png), then tap Done.", True),
+        ("![the Add button](images/a.png) adds a layer.", True),
+        ("| ![1](images/a.png) | Front camera |", True),
+        ("Нажмите ![Добавить](images/a.png).", True),
+        ("点按![添加](images/a.png)。", True),
+        ("![the Add button](images/a.png)", False),
+        ("3. ![the Add button](images/a.png).", False),
+        ("| ![one](images/a.png) | ![two](images/b.png) |", False),
+        ("Above.\n![the Add button](images/a.png)\nBelow.", False),
+        ("![the Add\nbutton](images/a.png)\nBelow.", False),
+        ("![the Add\nbutton](images/a.png) adds a layer.", True),
+    ],
+)
+def test_stands_in_a_sentence(markdown: str, expected: bool) -> None:
+    """Letters beside the picture decide, once every picture on the line is taken out."""
+    assert stands_in_a_sentence(markdown, parse_image_refs(markdown)[0]) is expected
+
+
+def test_stands_in_a_sentence_reads_the_line_of_the_given_ref() -> None:
+    markdown = "Tap ![Add](images/a.png) now.\n\n![Add](images/a.png)\n\nTap ![Add](images/a.png)"
+    found = [stands_in_a_sentence(markdown, ref) for ref in parse_image_refs(markdown)]
+    assert found == [True, False, True]

@@ -12,11 +12,13 @@ audit's `dangling_image_ref` rule; external `http`/`data` refs are untouched.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import unquote
 
+_LETTER_RE = re.compile(r"[^\W\d_]")
 _TITLE_OPENERS = {'"': '"', "'": "'", "(": ")"}
 
 
@@ -196,6 +198,31 @@ def replace_image_refs(text: str, repl: Callable[[ImageRef], str | None]) -> tup
         return text, 0
     out.append(text[cursor:])
     return "".join(out), count
+
+
+def alt_text_by_basename(markdown: str) -> dict[str, str]:
+    """Map each markdown image ref's basename → its existing alt text.
+
+    Feeds the figure's source description into the alt-text-aware vision
+    prompt. First occurrence wins (mirrors `inject_diagrams`'s basename
+    matching). The alt is returned verbatim; the prompt renderer trims it.
+    """
+    out: dict[str, str] = {}
+    for ref in parse_image_refs(markdown):
+        for name in ref_file_names(ref.target):
+            out.setdefault(name, ref.alt)
+    return out
+
+
+def stands_in_a_sentence(markdown: str, ref: ImageRef) -> bool:
+    """Whether a letter stands beside `ref` on its line, every picture there taken out.
+
+    A table row counts as one line; digits and marks alone do not make a sentence.
+    """
+    start = markdown.rfind("\n", 0, ref.span[0]) + 1
+    end = markdown.find("\n", ref.span[1])
+    line = markdown[start : end if end >= 0 else None]
+    return bool(_LETTER_RE.search(replace_image_refs(line, lambda _: "")[0]))
 
 
 EXTERNAL_SCHEMES = ("http://", "https://", "data:")

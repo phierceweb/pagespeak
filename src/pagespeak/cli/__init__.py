@@ -42,6 +42,7 @@ app = typer.Typer(
     help="Convert PDFs and Office docs to LLM-friendly markdown.",
     add_completion=False,
     no_args_is_help=True,
+    pretty_exceptions_show_locals=False,  # a local can hold an API key
     rich_markup_mode="rich",  # help strings escape a literal `[` as `\[`
 )
 

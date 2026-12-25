@@ -1,8 +1,8 @@
 """Markdown-injection half of the vision pass.
 
-Pure text transforms — no LLM, no I/O: rewrite each matching image ref
-with its enriched caption + Mermaid block (`inject_diagrams`), and build
-the alt-text map that feeds the alt-aware prompt (`alt_text_by_basename`).
+No LLM: `inject_diagrams` rewrites each matching image ref with its enriched
+caption + Mermaid block. The only file read is a picture's size, which decides
+whether a use keeps the source's own name for it (`_picture_name.py`).
 `_diagrams.py` owns the per-pass orchestration and re-exports every name
 here, so the public + test surface is unchanged.
 """
@@ -10,30 +10,17 @@ here, so the public + test surface is unchanged.
 from __future__ import annotations
 
 from ..models._models import Diagram
-from ._image_refs import ImageRef, parse_image_refs, ref_file_names, replace_image_refs
-
-
-def alt_text_by_basename(markdown: str) -> dict[str, str]:
-    """Map each markdown image ref's basename → its existing alt text.
-
-    Feeds the figure's source description into the alt-text-aware vision
-    prompt. First occurrence wins (mirrors `inject_diagrams`'s basename
-    matching). The alt is returned verbatim; the prompt renderer trims it.
-    """
-    out: dict[str, str] = {}
-    for ref in parse_image_refs(markdown):
-        for name in ref_file_names(ref.target):
-            out.setdefault(name, ref.alt)
-    return out
+from ._image_refs import ImageRef, ref_file_names, replace_image_refs
+from ._image_refs import alt_text_by_basename as alt_text_by_basename
+from ._picture_name import text_per_use
 
 
 def inject_diagrams(
     markdown: str, diagrams: dict[str, Diagram], *, preserve_alt: bool = False
 ) -> str:
-    """Pure markdown transform. For each `![...](path)` whose basename
-    matches a `Diagram` in `diagrams`, inject a caption (alt text) and
-    a Mermaid block (if non-null) below the image ref. Refs without a
-    matching diagram are left unchanged.
+    """For each `![...](path)` whose basename matches a `Diagram` in `diagrams`,
+    inject a caption (alt text) and a Mermaid block (if non-null) below the
+    image ref. Refs without a matching diagram are left unchanged.
 
     Public re-export of the internal `_inject_diagrams` so the
     gather/assemble split has named handles for both halves of the
@@ -57,7 +44,8 @@ def _inject_diagrams(
 ) -> str:
     """Rewrite each `![...](path)` whose basename matches a `Diagram`:
 
-    - Caption goes into the image's alt text (structurally extractable).
+    - Caption goes into the image's alt text (structurally extractable), under
+      the name the source gives a small picture at that use (`text_per_use`).
     - Mermaid block (if any) is appended below, tagged with
       `pagespeak-image="<path>"` in the fenced-block info string so
       consumers can pair the Mermaid with its source image.
@@ -70,6 +58,8 @@ def _inject_diagrams(
     Use this to add structure without modifying a publisher's source alt text.
     """
 
+    text_of = text_per_use(markdown)
+
     def repl(image: ImageRef) -> str | None:
         path = image.target
         diagram = next((diagrams[n] for n in ref_file_names(path) if n in diagrams), None)
@@ -78,7 +68,10 @@ def _inject_diagrams(
         # Faithful mode keeps the source alt verbatim and only appends Mermaid;
         # otherwise the enriched caption replaces the alt.
         original = markdown[image.span[0] : image.span[1]]
-        ref = original if preserve_alt else f"![{_escape_alt(diagram.caption)}]({path})"
+        if preserve_alt:
+            ref = original
+        else:
+            ref = f"![{text_of(image, diagram.image_path, _escape_alt(diagram.caption))}]({path})"
         if diagram.mermaid:
             return f'{ref}\n\n```mermaid pagespeak-image="{path}"\n{diagram.mermaid}\n```'
         return ref
