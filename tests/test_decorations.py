@@ -186,10 +186,12 @@ def test_non_exact_clustered_ref_with_a_real_description_still_degrades() -> Non
     assert "_A manometer diagram_" in out
 
 
-# ── large pictures used once or twice stay in the text ─────────────────────
+# ── a large repeated picture stays in the text ─────────────────────────────
 
-# Pairwise 4-8 bits apart: one cluster at the default radius, none near-exact.
-_SIMILAR_HASHES = [
+# Each 2 bits from the next, the ends 4 apart: a run of copies is one picture.
+_NEAR_EXACT = ["0000000000000000", "0000000000000003", "000000000000000f"]
+# Pairwise 4-8 bits apart: one cluster at distance 12, five pictures at the default.
+_SIMILAR = [
     "0000000000000000",
     "000000000000000f",
     "00000000000000f0",
@@ -198,171 +200,128 @@ _SIMILAR_HASHES = [
 ]
 
 
-def _similar_pictures(tmp_path, monkeypatch, *, size: int) -> list[Path]:
-    pytest.importorskip("PIL")
+@pytest.fixture
+def pictures(tmp_path, monkeypatch):
+    """Make picture files of a given size under given hashes."""
     from PIL import Image
 
     from pagespeak.services import _decorations
 
-    paths = []
-    for i, _ in enumerate(_SIMILAR_HASHES):
-        p = tmp_path / f"shot_{i}.png"
-        Image.new("RGB", (size, size), (i * 40, 0, 0)).save(p)
-        paths.append(p)
-    hashes = dict(zip(paths, _SIMILAR_HASHES, strict=True))
-    monkeypatch.setattr(_decorations, "compute_phash", lambda p: hashes[p])
-    return paths
-
-
-def _doc(paths: list[Path], uses: int = 1) -> str:
-    refs = [f"![Screen showing step {i}](images/{p.name})" for i, p in enumerate(paths)]
-    return "\n\n".join(refs * uses) + "\n"
-
-
-def test_large_picture_used_once_stays_in_the_text(tmp_path, monkeypatch) -> None:
-    paths = _similar_pictures(tmp_path, monkeypatch, size=300)
-    md = _doc(paths)
-    assert detect_and_strip_decorations(md, images=paths) == md
-
-
-def test_large_picture_used_twice_stays_but_three_times_degrades(tmp_path, monkeypatch) -> None:
-    paths = _similar_pictures(tmp_path, monkeypatch, size=300)
-    twice = _doc(paths, uses=2)
-    assert detect_and_strip_decorations(twice, images=paths) == twice
-    out = detect_and_strip_decorations(_doc(paths, uses=3), images=paths)
-    assert "![" not in out
-    assert "_Screen showing step 0_" in out
-
-
-def test_small_look_alike_pictures_still_degrade(tmp_path, monkeypatch) -> None:
-    paths = _similar_pictures(tmp_path, monkeypatch, size=64)
-    out = detect_and_strip_decorations(_doc(paths), images=paths)
-    assert "![" not in out
-    assert "_Screen showing step 4_" in out
-
-
-def test_uses_count_every_near_exact_copy(tmp_path, monkeypatch) -> None:
-    """A logo a PDF extracts once per page is a different file per page; each file
-    is referenced once, but the picture is used once per copy."""
-    pytest.importorskip("PIL")
-    from PIL import Image
-
-    from pagespeak.services import _decorations
-
-    hashes = {
-        "logo_a.png": "0000000000000000",
-        "logo_b.png": "0000000000000001",
-        "logo_c.png": "0000000000000003",
-        "shot_x.png": "00000000000000f0",
-        "shot_y.png": "0000000000000f00",
-    }
-    paths = []
-    for name in hashes:
-        p = tmp_path / name
-        Image.new("RGB", (300, 300)).save(p)
-        paths.append(p)
+    hashes: dict[str, str] = {}
     monkeypatch.setattr(_decorations, "compute_phash", lambda p: hashes[p.name])
-    md = "\n\n".join(
-        f"![{'Company logo' if p.name.startswith('logo') else 'A screen'}](images/{p.name})"
-        for p in paths
-    )
-    out = detect_and_strip_decorations(md, images=paths)
-    assert "_Company logo_" in out and "images/logo_" not in out
-    assert "![A screen](images/shot_x.png)" in out
+
+    def make(phashes: list[str], size: tuple[int, int], stem: str = "pic") -> list[Path]:
+        paths = []
+        for i, phash in enumerate(phashes):
+            path = tmp_path / f"{stem}_{i}.png"
+            Image.new("RGB", size).save(path)
+            hashes[path.name] = phash
+            paths.append(path)
+        return paths
+
+    return make
 
 
-def test_keep_rule_env_vars(tmp_path, monkeypatch) -> None:
-    paths = _similar_pictures(tmp_path, monkeypatch, size=300)
-    md = _doc(paths)
-    monkeypatch.setenv("PAGESPEAK_DECORATION_KEEP_MAX_USES", "0")
-    assert "![" not in detect_and_strip_decorations(md, images=paths)
-    monkeypatch.setenv("PAGESPEAK_DECORATION_KEEP_MAX_USES", "2")
-    monkeypatch.setenv("PAGESPEAK_DECORATION_KEEP_MIN_PX", "301")
-    assert "![" not in detect_and_strip_decorations(md, images=paths)
-    monkeypatch.setenv("PAGESPEAK_DECORATION_KEEP_MIN_PX", "300")
+def _blocks(paths: list[Path], alt: str = "") -> str:
+    return "\n\n".join(f"![{alt}](images/{p.name})" for p in paths) + "\n"
+
+
+@pytest.mark.parametrize("size", [(300, 300), (200, 60), (60, 200)])
+@pytest.mark.parametrize("alt", ["", "Wiring diagram"])
+def test_large_repeated_picture_stays(pictures, size, alt) -> None:
+    paths = pictures(["ab" * 8] * 6, size)
+    md = _blocks(paths, alt)
     assert detect_and_strip_decorations(md, images=paths) == md
 
 
-def test_unreadable_picture_is_not_kept(tmp_path) -> None:
+def test_small_repeated_picture_goes(pictures) -> None:
+    paths = pictures(["ab" * 8] * 6, (199, 199))
+    assert "![" not in detect_and_strip_decorations(_blocks(paths), images=paths)
+
+
+def test_four_copies_are_not_a_repeat(pictures) -> None:
+    paths = pictures(["ab" * 8] * 4, (40, 40))
+    assert detect_and_strip_decorations(_blocks(paths), images=paths) == _blocks(paths)
+
+
+def test_picture_used_more_than_fifty_times_goes(pictures) -> None:
+    paths = pictures(["ab" * 8] * 5, (300, 300))
+    fifty = _blocks(paths * 10)
+    assert detect_and_strip_decorations(fifty, images=paths) == fifty
+    out = detect_and_strip_decorations(fifty + "\n" + _blocks(paths[:1]), images=paths)
+    assert "![" not in out
+
+
+def test_uses_count_every_near_exact_copy(pictures) -> None:
+    """A logo a PDF saves once per page is a file per page, a bit or two apart."""
+    logos = pictures([_NEAR_EXACT[i % 3] for i in range(51)], (300, 300), "logo")
+    drawings = pictures(["ff" * 8] * 5, (300, 300), "drawing")
+    out = detect_and_strip_decorations(_blocks(logos + drawings), images=logos + drawings)
+    assert "images/logo_" not in out
+    assert out.count("images/drawing_") == 5
+
+
+def test_size_is_read_for_each_copy(pictures) -> None:
+    large = pictures(["ab" * 8] * 3, (300, 300), "large")
+    small = pictures(["ab" * 8] * 3, (40, 40), "small")
+    out = detect_and_strip_decorations(_blocks(large + small), images=large + small)
+    assert out.count("images/large_") == 3
+    assert "images/small_" not in out
+
+
+def test_encoded_refs_count_as_uses(pictures) -> None:
+    paths = pictures(["ab" * 8] * 5, (300, 300), "a shot")
+    md = "\n\n".join([f"![](images/{p.name.replace(' ', '%20')}?v=1)" for p in paths] * 11)
+    assert "![" not in detect_and_strip_decorations(md, images=paths)
+
+
+def test_large_repeated_picture_in_a_sentence_leaves_its_text(pictures) -> None:
+    paths = pictures(["ab" * 8] * 5, (376, 84))
+    refs = [f"images/{p.name}" for p in paths]
+    md = f"| ![the Edit menu]({refs[0]}) | Opens it |\n\nTap ![]({refs[1]}) to add.\n\n![the Edit menu]({refs[2]})\n"
+    assert detect_and_strip_decorations(md, images=paths) == md.replace(
+        f"![the Edit menu]({refs[0]})", "_the Edit menu_"
+    )
+
+
+def test_pictures_that_only_look_alike_are_not_repeats_by_default(pictures) -> None:
+    paths = pictures(_SIMILAR, (40, 40))
+    md = _blocks(paths, "A screen")
+    assert detect_and_strip_decorations(md, images=paths) == md
+
+
+def test_wider_distance_turns_small_look_alikes_into_captions(pictures) -> None:
+    small, large = pictures(_SIMILAR, (40, 40), "small"), pictures(_SIMILAR, (300, 300), "large")
+    images = small + large
+    out = detect_and_strip_decorations(
+        _blocks(images, "A screen"), images=images, hamming_distance=12
+    )
+    assert out.count("_A screen_") == 5
+    assert out.count("![A screen](images/large_") == 5
+
+
+def test_keep_rule_env_vars(pictures, monkeypatch) -> None:
+    paths = pictures(["ab" * 8] * 5, (300, 20))
+    md = _blocks(paths)
+    for uses, px, stays in [
+        ("0", "200", False),
+        ("-1", "200", False),
+        ("4", "200", False),
+        ("5", "200", True),
+        ("5", "301", False),
+        ("5", "300", True),
+    ]:
+        monkeypatch.setenv("PAGESPEAK_DECORATION_KEEP_MAX_USES", uses)
+        monkeypatch.setenv("PAGESPEAK_DECORATION_KEEP_MIN_PX", px)
+        out = detect_and_strip_decorations(md, images=paths)
+        assert (out == md) is stays, (uses, px)
+        assert ("![" in out) is stays, (uses, px)
+
+
+def test_unreadable_picture_is_not_large(tmp_path) -> None:
     from pagespeak.services._decorations import _is_large
 
     bad = tmp_path / "broken.png"
     bad.write_bytes(b"not an image")
     assert _is_large(bad, 1) is False
     assert _is_large(tmp_path / "missing.png", 1) is False
-
-
-def test_wide_short_look_alike_is_not_large(tmp_path, monkeypatch) -> None:
-    """Both sides must reach the floor: a 1200×60 banner used once is furniture."""
-    from PIL import Image
-
-    paths = _similar_pictures(tmp_path, monkeypatch, size=300)
-    Image.new("RGB", (1200, 60)).save(paths[0])
-    out = detect_and_strip_decorations(_doc(paths), images=paths)
-    assert "_Screen showing step 0_" in out
-    assert "![Screen showing step 1]" in out
-
-
-def test_shared_description_marks_drifting_copies_as_furniture(tmp_path, monkeypatch) -> None:
-    """Copies of one watermark saved per page and hashing apart still share a label."""
-    paths = _similar_pictures(tmp_path, monkeypatch, size=300)
-    md = "\n\n".join(f"![ACME confidential watermark](images/{p.name})" for p in paths)
-    out = detect_and_strip_decorations(md, images=paths)
-    assert "![" not in out
-    assert out.count("_ACME confidential watermark_") == len(paths)
-
-
-def test_encoded_refs_count_as_uses(tmp_path, monkeypatch) -> None:
-    from PIL import Image
-
-    paths = _similar_pictures(tmp_path, monkeypatch, size=300)
-    spaced = paths[0].with_name("shot 0.png")
-    paths[0].rename(spaced)
-    Image.new("RGB", (300, 300)).save(spaced)
-    paths[0] = spaced
-    hashes = dict(zip(paths, _SIMILAR_HASHES, strict=True))
-    from pagespeak.services import _decorations
-
-    monkeypatch.setattr(_decorations, "compute_phash", lambda p: hashes[p])
-    used_thrice = ["![Screen showing step 0](images/shot%200.png?v=1)"] * 3
-    others = [f"![Screen showing step {i}](images/{p.name})" for i, p in enumerate(paths) if i]
-    out = detect_and_strip_decorations("\n\n".join(used_thrice + others), images=paths)
-    assert out.count("_Screen showing step 0_") == 3
-    assert "![Screen showing step 1](images/shot_1.png)" in out
-
-
-def test_shared_filler_label_does_not_mark_furniture(tmp_path, monkeypatch) -> None:
-    paths = _similar_pictures(tmp_path, monkeypatch, size=300)
-    md = "\n\n".join(f"![User-added image](images/{p.name})" for p in paths)
-    assert detect_and_strip_decorations(md, images=paths) == md
-
-
-def test_shared_label_counts_case_and_spacing_aside(tmp_path, monkeypatch) -> None:
-    paths = _similar_pictures(tmp_path, monkeypatch, size=300)
-    alts = ["ACME logo", "ACME logo", "acme logo", "ACME  logo", " ACME logo "]
-    md = "\n\n".join(f"![{a}](images/{p.name})" for a, p in zip(alts, paths, strict=True))
-    assert "![" not in detect_and_strip_decorations(md, images=paths)
-
-
-def test_shared_label_counts_only_within_its_look_alike_group(tmp_path, monkeypatch) -> None:
-    """Icons in another hash family carrying the same alt do not make a screen furniture."""
-    from PIL import Image
-
-    from pagespeak.services import _decorations
-
-    paths = _similar_pictures(tmp_path, monkeypatch, size=300)
-    hashes = dict(zip(paths, _SIMILAR_HASHES, strict=True))
-    for i in range(5):
-        icon = tmp_path / f"icon_{i}.png"
-        Image.new("RGB", (24, 24)).save(icon)
-        hashes[icon] = f"ffffffffffff{i:04x}"
-        paths.append(icon)
-    monkeypatch.setattr(_decorations, "compute_phash", lambda p: hashes[p])
-    screens = [f"![A screen {i}](images/shot_{i}.png)" for i in range(1, 5)]
-    md = "\n\n".join(
-        ["![Settings menu](images/shot_0.png)", *screens]
-        + [f"![Settings menu](images/icon_{i}.png)" for i in range(5)]
-    )
-    out = detect_and_strip_decorations(md, images=paths)
-    assert "![Settings menu](images/shot_0.png)" in out
-    assert "images/icon_" not in out  # the icons are near-identical copies: removed

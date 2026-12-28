@@ -72,7 +72,7 @@ The backend reads structure from the page, so the pipeline treats its output as 
 
 - **Its headings are authoritative.** It records `structure_authoritative` and `authored_headings`, so cleanup's heading demotions, heuristic heading normalize and the structure phase's level passes stand down, and the split nests sections by heading level with a leading number (`5.1`, `Chapter 3`) kept in the title ([pipeline-split.md](pipeline-split.md)).
 - **Cleanup is off by default.** Cleanup removes converter debris the reader never leaves, and its markdown normalisation changes the reader's output (it re-renders tables and drops the indent that nests lettered sub-steps under their step). An explicit `--cleanup` still runs it.
-- **Decorations are off by default** (`decoration_threshold: 0`). The reader leaves page furniture out itself, so every picture it cuts is content; the look-alike pass would turn similar drawings into captions. An explicit `--decoration-threshold` still runs it.
+- **Decorations are off by default** (`decoration_threshold: 0`). The reader leaves page furniture out itself, so every picture it cuts is content; the pass would remove a small drawing the book repeats. An explicit `--decoration-threshold` still runs it.
 
 Both defaults are recorded in `.pagespeak-run.json` like any resolved flag, so `--from` and `--rerun-from` keep them, and a library re-run over the output dir (`to_markdown(out, start=…)`) applies them again. They are set before a `--preset` resolves: a preset's cleanup level suits Marker output, not this backend's. They apply to PDF input only.
 

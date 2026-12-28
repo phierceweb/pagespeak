@@ -1,8 +1,8 @@
 """Decoration phash dedup: detect repeated page-headers / footers / watermarks.
 
 A "decoration" is a phash cluster holding at least `threshold` images. What
-happens to a clustered ref depends on how sure the match is — see
-`_strip_decoration_refs`.
+happens to a clustered ref depends on how sure the match is, how large the
+picture is and how often the text uses it — see `_strip_decoration_refs`.
 """
 
 from __future__ import annotations
@@ -28,13 +28,13 @@ from ._verify_captions import describes_picture
 logger = get_logger(__name__)
 
 DEFAULT_DECORATION_THRESHOLD = 5
-DEFAULT_PHASH_HAMMING_DISTANCE = 12
+DEFAULT_PHASH_HAMMING_DISTANCE = 2
 # Small but non-zero: re-encoding one asset perturbs a few bits.
 EXACT_DUPLICATE_HAMMING_DISTANCE = 2
 
 _KEEP_MIN_PX_DEFAULT = 200
 _KEEP_MIN_PX_ENV_VAR = "PAGESPEAK_DECORATION_KEEP_MIN_PX"
-_KEEP_MAX_USES_DEFAULT = 2
+_KEEP_MAX_USES_DEFAULT = 50
 _KEEP_MAX_USES_ENV_VAR = "PAGESPEAK_DECORATION_KEEP_MAX_USES"
 
 _BLANK_LINE_RUN_RE = re.compile(r"\n{3,}")
@@ -87,60 +87,32 @@ def _is_large(path: Path, min_px: int) -> bool:
             width, height = im.size
     except (OSError, ValueError):
         return False
-    return width >= min_px and height >= min_px
+    return max(width, height) >= min_px
 
 
-def _label_key(alt: str) -> str:
-    return " ".join(alt.split()).casefold()
-
-
-def _distinct_pictures(
+def _large_content(
     markdown: str,
-    groups: list[set[str]],
-    exact: set[str],
+    decorations: set[str],
     *,
     phash_to_basenames: dict[str, set[str]],
     exact_clusters: list[set[str]],
     paths: dict[str, Path],
-    threshold: int,
 ) -> set[str]:
-    """Look-alikes that are large and whose near-exact copies the text uses at most a few times.
+    """The large files of `decorations` whose picture the text uses up to a set number of times.
 
     Uses are counted over every ref to any near-exact copy, so one picture saved
-    as a file per page counts once per page. A description (case and spacing aside)
-    that `threshold` or more refs in the picture's own look-alike group share labels
-    furniture, however far apart the copies hash; a filler label does not count.
+    as a file per page counts once per page.
     """
     max_uses = resolve_int(None, _KEEP_MAX_USES_ENV_VAR, default=_KEEP_MAX_USES_DEFAULT)
     min_px = resolve_int(None, _KEEP_MIN_PX_ENV_VAR, default=_KEEP_MIN_PX_DEFAULT)
-    group_of = {name: i for i, group in enumerate(groups) for name in group}
-    candidates = set(group_of) - exact
-    if not candidates or max_uses <= 0:
-        return set()
-    look_alikes = set(group_of)
-    refs = [(r, _ref_name(r, look_alikes)) for r in parse_image_refs(markdown)]
-    named = [(r, name) for r, name in refs if name is not None]
-    refs_per_name = Counter(name for _, name in named)
-    shared = Counter((group_of[name], _label_key(r.alt)) for r, name in named)
-    alt_of = {name: r.alt.strip() for r, name in reversed(named)}
-    uses: dict[str, int] = {}
+    every = set().union(*phash_to_basenames.values())
+    uses = Counter(_ref_name(ref, every) for ref in parse_image_refs(markdown))
+    kept: set[str] = set()
     for cluster in exact_clusters:
-        names = {n for ph in cluster for n in phash_to_basenames[ph]}
-        total = sum(refs_per_name[n] for n in names)
-        uses.update(dict.fromkeys(names, total))
-
-    def furniture_label(name: str) -> bool:
-        alt = alt_of.get(name, "")
-        return describes_picture(alt) and shared[(group_of[name], _label_key(alt))] >= threshold
-
-    return {
-        name
-        for name in candidates
-        if uses.get(name, refs_per_name[name]) <= max_uses
-        and not furniture_label(name)
-        and name in paths
-        and _is_large(paths[name], min_px)
-    }
+        copies = {name for phash in cluster for name in phash_to_basenames[phash]}
+        if sum(uses[name] for name in copies) <= max_uses:
+            kept |= {name for name in copies & decorations if _is_large(paths[name], min_px)}
+    return kept
 
 
 def _text_left(markdown: str, ref: ImageRef) -> str:
@@ -157,15 +129,15 @@ def _strip_decoration_refs(
     markdown: str,
     decoration_basenames: set[str],
     exact_duplicate_basenames: set[str],
-    distinct_basenames: frozenset[str] | set[str] = frozenset(),
+    kept_basenames: frozenset[str] | set[str] = frozenset(),
 ) -> str:
     """Rewrite decoration refs, dropping only what is provably furniture.
 
-    A near-exact duplicate is the same image again, so the picture goes; inside a
-    sentence its text stays (`_text_left`). A large picture used once or twice under its
-    own description (`distinct_basenames`) is kept; anything else merely similar keeps its
-    description as an italic caption, or is left alone. Collapses the blank-line runs a
-    removal leaves behind. See `docs/pipeline-decorations.md`.
+    A near-exact duplicate is the same image again, so the picture goes unless it is in
+    `kept_basenames`; inside a sentence its text stands in for it either way (`_text_left`).
+    Anything merely similar and not kept leaves its description as an italic caption, or is
+    left alone. Collapses the blank-line runs a removal leaves behind. See
+    `docs/pipeline-decorations.md`.
     """
     if not decoration_basenames:
         return markdown
@@ -175,8 +147,8 @@ def _strip_decoration_refs(
         if basename is None:
             return None
         if basename in exact_duplicate_basenames:
-            return _text_left(markdown, ref)
-        if basename in distinct_basenames:
+            return _text_left(markdown, ref) or (None if basename in kept_basenames else "")
+        if basename in kept_basenames:
             return None
         alt = ref.alt.strip()
         # `_append_image_refs` synthesises `![<basename>](…)` for office zips;
@@ -209,24 +181,22 @@ def detect_and_strip_decorations(
     # Re-clustered near-exact off the same hashes; only these are dropped.
     exact_clusters = cluster_phashes(list(by_phash), max_distance=EXACT_DUPLICATE_HAMMING_DISTANCE)
     exact = set().union(*_large_clusters(by_phash, exact_clusters, threshold=eff_threshold))
-    distinct = _distinct_pictures(
+    large = _large_content(
         markdown,
-        groups,
-        exact,
+        decorations,
         phash_to_basenames=by_phash,
         exact_clusters=exact_clusters,
         paths={p.name: p for p in images},
-        threshold=eff_threshold,
     )
     logger.info(
-        "decorations_detected count=%d exact=%d kept_distinct=%d threshold=%d hamming=%d",
+        "decorations_detected count=%d exact=%d large=%d threshold=%d hamming=%d",
         len(decorations),
         len(exact),
-        len(distinct),
+        len(large),
         eff_threshold,
         eff_hamming,
     )
-    return _strip_decoration_refs(markdown, decorations, exact, distinct)
+    return _strip_decoration_refs(markdown, decorations, exact, large)
 
 
 __all__ = [

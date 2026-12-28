@@ -71,8 +71,8 @@ def test_a_button_saved_as_a_file_per_use_keeps_its_name(tmp_path) -> None:
         im = Image.new("L", (40, 40), 255)
         ImageDraw.Draw(im).ellipse([8, 8, 30, 30], outline=0, width=4)
         im.save(icon)
-        im = Image.new("L", (200, 60), 255)
-        ImageDraw.Draw(im).rectangle([4, 4, 90, 56], fill=0)
+        im = Image.new("L", (160, 48), 255)
+        ImageDraw.Draw(im).rectangle([4, 4, 72, 44], fill=0)
         im.save(logo)
         images += [icon, logo]
         lines += [f"Tap ![the Add button](images/{icon.name}), then tap Done {i}."]

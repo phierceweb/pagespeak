@@ -2,6 +2,14 @@
 
 Notable changes to pagespeak, newest first. The project is pre-1.0 — pin to a tagged release; `main` is the development line.
 
+## 0.32.0
+
+### Changed
+- **A large picture that repeats stays in the text.** Five or more copies of one picture count as page furniture and are removed; a manual's wiring diagrams, menu paths and number lines went with the logos. A picture whose longer side is at least 200 pixels now stays unless the text uses it more than 50 times. Repeated icons and bullets still go, and a repeat in a sentence, large or not, still leaves only its name there. A header banner in a short manual, or a logo whose copies differ from page to page, can stay too: `PAGESPEAK_DECORATION_KEEP_MAX_USES` (default `50`, was `2`) sets the limit, and `0` removes every repeat.
+- **Pictures that only look alike are no longer grouped.** `--decoration-hamming-distance` defaults to `2`, near-identical copies; it was `12`, which turned similar screenshots and drawings into their descriptions. A folder whose run record names a distance keeps it.
+
+A folder converted before this version keeps its text until cleanup runs again: `pagespeak convert <folder> --from cleanup`, which asks for a caption for each picture in the text that has none saved. Headings can change as well: one that held only a removed picture comes back with it, and where a model sets the heading levels, it may be asked again. See [docs/pipeline-decorations.md](docs/pipeline-decorations.md#re-running-just-this-stage).
+
 ## 0.31.0
 
 ### Fixed

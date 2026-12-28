@@ -1,22 +1,21 @@
 # Stage: decorations
 
-Handles repeated page-furniture images — running page headers, footer logos, watermarks — that Marker extracts once per page. Only a provable repeat is removed, and inside a sentence it leaves its text behind; anything merely similar is preserved, in one form or another. A separate rerun stage, but it executes inside the cleanup stage, before the per-line transforms.
+Handles repeated page-furniture images — running page headers, footer logos, watermarks — that Marker extracts once per page. Only a provable repeat is removed, and inside a sentence it leaves its text behind; a large one stays, since a manual repeats its drawings too. A separate rerun stage, but it executes inside the cleanup stage, before the per-line transforms.
 
 ## What it does
 
 1. Computes a perceptual hash (phash) for every extracted image.
-2. Clusters near-duplicate phashes by Hamming distance (`decoration_hamming_distance`, default 12).
-3. A cluster whose size meets `decoration_threshold` (default 5) is treated as decoration. What happens to each ref depends on how sure the match is:
-   - **Near-exact duplicate** (`EXACT_DUPLICATE_HAMMING_DISTANCE`, 2) → the picture is removed: it is the same image again. Where it stands in a sentence or a table row with words in it, its source text stays in its place, in italics: a help site that saves a new file for every use of a button reads "Tap _the Add button_, then tap Done". The text stays when it describes the picture or is a number alone (a callout in a parts table); a text that names nothing, such as a filler label ("User-added image"), a file name or a mark, leaves nothing, and so does any repeat that shares its line only with other pictures, digits or marks.
-   - **Merely similar, large, and used at most twice under its own description** → left alone. A picture at least 200×200 pixels that the text uses once or twice is content: on a help site every screenshot sits in the same device frame, so distinct screens hash alike. Uses count every ref to any near-exact copy (a ref's file name is read decoded, query and fragment dropped), so one picture saved as a file per page is used once per page. A description that as many refs in the picture's own look-alike group share as the threshold names (case and spacing aside) labels furniture whatever the copies' distance, and those refs degrade to their caption; a filler label ("User-added image", a file name, a bare figure number) does not count. Tunable with `PAGESPEAK_DECORATION_KEEP_MIN_PX` (`0`: any size) and `PAGESPEAK_DECORATION_KEEP_MAX_USES` (`0`: rule off).
-   - **Merely similar, with a real description** → the ref degrades to an italic caption, the same treatment a dangling ref gets. The description survives even when the cluster was wrong. A synthesised alt that is just the image's filename does not count as a description.
-   - **Merely similar, with nothing to preserve** → left alone. Deleting it would destroy content on a guess.
+2. Clusters near-identical phashes by Hamming distance (`decoration_hamming_distance`, default 2).
+3. A cluster of at least `decoration_threshold` files (default 5) is a repeated picture. Each ref to it takes the first of these that fits:
+   - **In a sentence, or a table row with words in it, and its source text says something** → the text stands in for the picture, in italics: a help site that saves a new file for every use of a button reads "Tap _the Add button_, then tap Done". The text counts when it describes the picture or is a number alone (a callout in a parts table); a filler label ("User-added image"), a file name or a mark does not.
+   - **Large and used at most 50 times** → left alone. A picture whose longer side is at least 200 pixels is usually content: a manual prints the same wiring diagram in every section it applies to. Uses count every ref to any near-identical copy (a ref's file name is read decoded, query and fragment dropped), so one picture saved as a file per page is used once per page. A run of pictures each near-identical to the next counts as one picture, so a long series of samples that differ only slightly can pass the limit and go: raise it for such a document. Tunable with `PAGESPEAK_DECORATION_KEEP_MIN_PX` (`0`: any size) and `PAGESPEAK_DECORATION_KEEP_MAX_USES` (`0`: rule off).
+   - **Anything else** → removed, such as an icon, a bullet or a running header.
 
-A logo that appears on every one of 200 pages is the same image 200 times, so it clears the near-exact gate and all 200 refs go (one that shares its line with words leaves its text there); a figure that appears twice does not reach the threshold at all.
+A logo repeated on 200 pages goes, except copies that differ enough to be counted apart and are few enough to stay; a figure that appears twice does not reach the threshold at all. A header banner in a manual of 50 pages or fewer stays, with its caption, on each page: lower `PAGESPEAK_DECORATION_KEEP_MAX_USES` before converting such a document, or set it to `0`. On a folder already converted, the variable has no effect until [cleanup runs again](#re-running-just-this-stage).
 
-A phash cannot distinguish repeated furniture from a figure the document legitimately reuses, and it is least reliable on schematic line art and text-on-white — exactly the images worth keeping. The split above is why a wrong call costs a rendered image rather than the content.
+With `decoration_hamming_distance` above 2, pictures that merely look alike are clustered too. A large one used at most 50 times is left alone, a small one with a description degrades to an italic caption, and one with nothing to preserve is left alone: a phash cannot tell two screens in one device frame, or two line drawings, from a repeat.
 
-Because this runs inside cleanup, refs extracted from PDFs are still alt-less at this point (the vision pass captions them four phases later — normalize, repair and structure sit in between), so a repeat in a PDF leaves no text. On the PDF path the near-exact gate, not `decoration_hamming_distance`, is what decides removal.
+Because this runs inside cleanup, refs extracted from PDFs are still alt-less at this point (the vision pass captions them four phases later — normalize, repair and structure sit in between), so a repeat in a PDF leaves no text. For the same reason `cleanup="aggressive"`, which drops image lines without alt text, also drops a picture this pass kept ([cleanup.md](cleanup.md#what-aggressive-adds), step 10).
 
 ## When it runs
 
@@ -39,13 +38,22 @@ cleanup (frontmatter) → **decorations** → cleanup (line transforms) → norm
 
 `--rerun-from decorations` / `pagespeak invalidate <outdir> decorations` busts the downstream structural checkpoints, then re-detects decorations (in-memory — there is no decoration cache file to clear). The exact cascade (which files are deleted vs. self-invalidated) is defined by the stage registry and documented in [caching.md](caching.md).
 
-**A folder converted before 0.30.0 lacks the texts its repeated pictures now leave.** A plain re-run reuses the saved `<stem>.cleaned.md`, so run cleanup again to get them, with the captions already saved:
+**A folder converted before 0.32.0 lacks large repeated pictures it would now keep**, and one converted before 0.30.0 also lacks the texts its repeated pictures now leave. A plain re-run reuses the saved `<stem>.cleaned.md`, so run cleanup again:
 
 ```bash
-pagespeak convert <folder> --from cleanup --vision-cache-only
+pagespeak convert <folder> --from cleanup
 ```
 
-The whole folder is then cleaned by today's rules: look-alike pictures an older version kept in the text can become captions, a picture with no saved caption reads its source text, and headings edited with `pagespeak scalpel` need `pagespeak scalpel replay` afterwards. `--vision-cache-only` covers captions only: where a model sets the heading levels, it is asked again when cleanup changes a heading.
+Headings can change too: one that held only a removed picture comes back with it. Where a model sets the heading levels, that model may be asked again, also when the run stops before the captions.
+
+Every picture in the text that has no saved caption is captioned, one call each, also in a folder converted with `--no-diagrams`. To see how many that is first, stop before the captions and count them:
+
+```bash
+pagespeak convert <folder> --from cleanup --stop-after structure
+pagespeak pictures <folder>
+```
+
+With `--vision-cache-only` such a picture reads its source text, and [`verify`](verify.md) fails a document over one with no source text either. The whole folder is cleaned by today's rules, so headings edited with `pagespeak scalpel` need `pagespeak scalpel replay` afterwards.
 
 ## Deep dive
 

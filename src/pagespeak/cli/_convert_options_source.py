@@ -68,13 +68,13 @@ DECORATION_THRESHOLD = typer.Option(
     None,
     "--decoration-threshold",
     min=0,
-    help="Look-alike pictures that occur at least this many times are page furniture: a near-identical copy is removed and leaves its text where it stands in a sentence, another keeps only its description, unless it is large and used at most twice under its own description. Default 5; 0 turns it off. See docs/pipeline-decorations.md.",
+    help="A picture saved at least this many times is page furniture: it is removed, and leaves its text where it stands in a sentence. A large one usually stays, unless the text uses it more than 50 times. Default 5; 0 turns it off. See docs/pipeline-decorations.md.",
 )
 DECORATION_HAMMING_DISTANCE = typer.Option(
     None,
     "--decoration-hamming-distance",
     min=0,
-    help="How alike pictures must be to count as one piece of furniture, in perceptual-hash bits (default 12). 2 = only near-identical copies: use it for screenshot-heavy help sites whose screens all share one frame.",
+    help="How alike pictures must be to count as one piece of furniture, in perceptual-hash bits. Default 2, only near-identical copies. A higher number also turns small pictures that merely look alike into their descriptions.",
 )
 REPAIR_TABLES = typer.Option(
     False,

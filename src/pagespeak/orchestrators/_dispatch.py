@@ -134,7 +134,7 @@ def to_markdown(
             heading-only shells).
         regenerate_toc: Rebuild `## Table of Contents` from real headings (default True).
         decoration_threshold: Page-header/footer decoration cutoff (5; `0` off).
-        decoration_hamming_distance: Phash grouping distance (default 12).
+        decoration_hamming_distance: Phash grouping distance (default 2).
         pdf_backend: `"docling"` (default, `pagespeak[pdf]`) or `"marker"`
             (`pagespeak[pdf-marker]`); `heading_hierarchy` reaches Docling
             only. See `docs/backends.md`.

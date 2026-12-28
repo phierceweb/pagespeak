@@ -60,7 +60,7 @@ Then `_inject_diagrams()` does a markdown rewrite: for each `![...](path)` refer
 - Replaces the image's alt text with the caption (structurally extractable by downstream parsers and read by screen readers). A small picture in a sentence keeps the source's name for it in front (see [The source's own name for a small picture](#the-sources-own-name-for-a-small-picture)).
 - Appends a fenced Mermaid block tagged `pagespeak-image="<path>"` on the info string when `mermaid` is non-null. Renderers ignore the tag; parsers can pair the Mermaid with its source image. In split section files the tag's path is rewritten relative to the section file, the same as the image link above it.
 
-The single-shot and phased pipelines both dedupe via perceptual hash: identical or near-identical images across pages (chapter-opener decorations, repeated icons, the same figure rasterized at different resolutions) collapse to one vision call. Typically saves 30–60% of calls on textbooks (observed across real conversions; varies by document).
+Each caption is saved under the picture's perceptual hash, so a picture whose hash already has a saved caption is not asked for again. Copies captioned at the same moment can each be asked for.
 
 ## Backends
 
